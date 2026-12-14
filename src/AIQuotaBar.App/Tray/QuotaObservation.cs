@@ -9,4 +9,8 @@ public sealed record QuotaObservation(
     string WindowDisplayName,
     double RemainingPercent,
     QuotaWindowStatus Status = QuotaWindowStatus.Active,
-    bool IsStale = false);
+    bool IsStale = false,
+    DateTimeOffset? Reset = null,
+    DateTimeOffset? ObservedAt = null,
+    string? AccountScope = null,
+    AIQuotaBar.Core.Analytics.BurnRateMetrics? Pace = null);

@@ -5,10 +5,15 @@ using System.Text;
 
 public sealed class StandardAntigravityProcessRunner : IAntigravityProcessRunner
 {
+    private readonly Func<bool> _allowScriptExecutable;
+
+    public StandardAntigravityProcessRunner(Func<bool>? allowScriptExecutable = null) =>
+        _allowScriptExecutable = allowScriptExecutable ?? (() => false);
+
     public async Task<string> RunAsync(string executablePath, IReadOnlyList<string> arguments,
         TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        ProcessIo.ValidateExecutable(executablePath);
+        ProcessIo.ValidateExecutable(executablePath, _allowScriptExecutable());
         ArgumentNullException.ThrowIfNull(arguments);
         cancellationToken.ThrowIfCancellationRequested();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -25,7 +30,7 @@ public sealed class StandardAntigravityProcessRunner : IAntigravityProcessRunner
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        foreach (var arg in arguments) startInfo.ArgumentList.Add(arg);
+        ProcessIo.ConfigureCommand(startInfo, executablePath, arguments, _allowScriptExecutable());
         Process? process = null;
         Task<string>? stdoutTask = null;
         Task<string>? stderrTask = null;

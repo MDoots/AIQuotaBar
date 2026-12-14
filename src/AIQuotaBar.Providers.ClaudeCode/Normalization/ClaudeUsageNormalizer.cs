@@ -157,7 +157,7 @@ public static partial class ClaudeUsageNormalizer
                     providerId: ProviderIdentifier,
                     providerDisplayName: ProviderName,
                     status: ProviderStatus.Available,
-                    statusMessage: "Usage-based billing — no fixed Claude Code quota",
+                    statusMessage: "Usage-based billing - no fixed Claude Code quota",
                     accountPlan: plan,
                     windows: windows);
             }

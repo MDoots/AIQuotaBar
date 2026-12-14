@@ -1,10 +1,54 @@
 namespace AIQuotaBar.App.Settings;
 
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
+
+// WPF desktop DIPs can overlap on monitors with different scale factors. Store a monitor-relative
+// DIP offset as well as the legacy WPF coordinates so restoration can identify the physical monitor.
+public sealed record FloatingMonitorAnchor(string Monitor, double OffsetX, double OffsetY);
 
 public static class PositionHelper
 {
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(Point point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
+
+    private static Rectangle? PrimaryDipWorkArea() => Screen.PrimaryScreen is { } s ? GetDipWorkArea(s) : null;
+
+    private static Rectangle GetDipWorkArea(Screen screen)
+    {
+        var (x, y) = MonitorDpi(screen);
+        return ToDipWorkArea(screen.WorkingArea, x, y);
+    }
+
+    internal static (uint X, uint Y) MonitorDpi(Screen screen)
+    {
+        var monitor = MonitorFromPoint(screen.Bounds.Location, 2);
+        return GetDpiForMonitor(monitor, 0, out var x, out var y) == 0 && x > 0 && y > 0 ? (x, y) : (96u, 96u);
+    }
+
+    internal static Point ResolveAnchor(FloatingMonitorAnchor? anchor, string device, Rectangle area,
+        uint dpiX, uint dpiY, double width, double height)
+    {
+        double scaleX = dpiX / 96d, scaleY = dpiY / 96d;
+        if (anchor?.Monitor == device && double.IsFinite(anchor.OffsetX) && double.IsFinite(anchor.OffsetY))
+        {
+            var dipArea = ToDipWorkArea(new Rectangle(0, 0, area.Width, area.Height), dpiX, dpiY);
+            if (IsWindowMeaningfullyVisible(anchor.OffsetX, anchor.OffsetY, width, height, [dipArea]))
+                return new Point(area.Left + (int)Math.Round(anchor.OffsetX * scaleX),
+                    area.Top + (int)Math.Round(anchor.OffsetY * scaleY));
+        }
+        return new Point(Math.Max(area.Left, area.Right - (int)Math.Round((width + 24) * scaleX)),
+            area.Top + (int)Math.Round(24 * scaleY));
+    }
+
+    internal static Rectangle ToDipWorkArea(Rectangle pixels, uint dpiX, uint dpiY) =>
+        Rectangle.FromLTRB((int)Math.Round(pixels.Left * 96d / dpiX), (int)Math.Round(pixels.Top * 96d / dpiY),
+            (int)Math.Round(pixels.Right * 96d / dpiX), (int)Math.Round(pixels.Bottom * 96d / dpiY));
+
     public const double DefaultMinVisibleWidth = 60.0;
     public const double DefaultMinVisibleHeight = 40.0;
 
@@ -62,7 +106,7 @@ public static class PositionHelper
         Func<Rectangle>? getPrimaryScreenBounds = null)
     {
         var screens = getScreenBounds?.Invoke()
-            ?? Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+            ?? Screen.AllScreens.Select(GetDipWorkArea).ToArray();
 
         if (screens.Length > 0 && IsWindowMeaningfullyVisible(currentLeft, currentTop, windowWidth, windowHeight, screens))
         {
@@ -81,7 +125,7 @@ public static class PositionHelper
         Func<Rectangle>? getPrimaryScreenBounds = null)
     {
         var screens = getScreenBounds?.Invoke() 
-            ?? Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+            ?? Screen.AllScreens.Select(GetDipWorkArea).ToArray();
 
         // 1. If saved position exists, verify it intersects ANY active screen working area
         // (Note: Negative coordinates are completely valid for secondary monitors to the left/top of primary)
@@ -95,7 +139,7 @@ public static class PositionHelper
 
         // 2. Fallback: Place at the top-right of the Windows Primary screen working area
         var primaryArea = getPrimaryScreenBounds?.Invoke()
-            ?? (Screen.PrimaryScreen?.WorkingArea 
+            ?? (PrimaryDipWorkArea()
                 ?? (screens.Length > 0 ? screens[0] : new Rectangle(0, 0, 1920, 1080)));
 
         var defaultLeft = primaryArea.Right - windowWidth - 24;
@@ -110,7 +154,7 @@ public static class PositionHelper
         Func<Rectangle>? getPrimaryScreenBounds = null)
     {
         var primaryArea = getPrimaryScreenBounds?.Invoke()
-            ?? (Screen.PrimaryScreen?.WorkingArea
+            ?? (PrimaryDipWorkArea()
                 ?? new Rectangle(0, 0, 1920, 1080));
 
         var centeredLeft = primaryArea.Left + (primaryArea.Width - windowWidth) / 2.0;

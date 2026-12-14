@@ -64,6 +64,25 @@ public class WidgetDiscoveryTests
     }
 
     [Fact]
+    public async Task StartupWithTwoDetectedProvidersRaisesOneQuotaEventAndPropagatesLoading()
+    {
+        var descriptors = new[] { ProviderCatalog.Codex, ProviderCatalog.Antigravity };
+        var sections = descriptors.Select(d => new ProviderSectionViewModel(new MockUsageProvider(d.Id, d.DisplayName,
+            () => new ProviderSnapshot(d.Id, d.DisplayName, ProviderStatus.Available)), d.RefreshInterval));
+        var discovery = new MockDiscoveryService(ds => ds.Select(d => new ProviderDiscoveryResult(d.Id, ProviderDiscoveryStatus.Detected)).ToArray());
+        using var widget = new WidgetViewModel(descriptors, discovery, sections);
+        var changes = new List<string?>();
+        var quotaEvents = 0;
+        widget.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        widget.QuotaStateUpdated += () => quotaEvents++;
+        await widget.DiscoverProvidersAsync(isStartup: true);
+        Assert.Equal(1, quotaEvents);
+        Assert.Contains(nameof(widget.IsLoading), changes);
+        Assert.Contains(nameof(widget.CanRefresh), changes);
+        Assert.True(widget.CanRefresh);
+    }
+
+    [Fact]
     public void ProviderSection_NotDetected_IsAbsentFromWidget()
     {
         var provider = new MockUsageProvider("codex", "OpenAI Codex", () => new ProviderSnapshot(

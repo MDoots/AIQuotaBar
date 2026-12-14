@@ -30,6 +30,7 @@ public class SettingsProviderSetupTests
         public string Id { get; }
         public string DisplayName { get; }
         private readonly ProviderStatus _status;
+        public int Reads { get; private set; }
 
         public StubUsageProvider(string id, string displayName, ProviderStatus status = ProviderStatus.Available)
         {
@@ -38,8 +39,34 @@ public class SettingsProviderSetupTests
             _status = status;
         }
 
-        public Task<ProviderSnapshot> GetUsageAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new ProviderSnapshot(Id, DisplayName, _status));
+        public Task<ProviderSnapshot> GetUsageAsync(CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            return Task.FromResult(new ProviderSnapshot(Id, DisplayName, _status));
+        }
+    }
+
+    [Fact]
+    public async Task TestAllQueriesDetectedHiddenProvidersOnEveryCheck()
+    {
+        var stub = new StubUsageProvider("codex", "Codex");
+        var descriptor = new ProviderDescriptor
+        {
+            Id = stub.Id, DisplayName = stub.DisplayName, ShortDisplayName = stub.DisplayName,
+            RefreshInterval = TimeSpan.FromMinutes(5), CreateProvider = () => stub,
+            LocateExecutable = () => null, SetupUri = new Uri("https://example.invalid"), KnownQuotaWindows = []
+        };
+        var discovery = new ControlledDiscoveryService();
+        discovery.NextResult.SetResult([new(stub.Id, ProviderDiscoveryStatus.Detected)]);
+        var settings = new AppSettings();
+        settings.SetProviderVisible(stub.Id, false);
+        using var widget = new WidgetViewModel([descriptor], discovery, appSettings: settings);
+        widget.UpdateVisibility(settings);
+        using var vm = new SettingsViewModel(settings, new SettingsManager("unused.json"), widget);
+        await vm.RescanProvidersAsync();
+        await vm.RescanProvidersAsync();
+        Assert.Equal(2, stub.Reads);
+        Assert.Matches(@"^Checked 1 provider at \d\d:\d\d:\d\d - 1 connected$", vm.RescanStatusText);
     }
 
     [Fact]
@@ -55,7 +82,7 @@ public class SettingsProviderSetupTests
         Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "codex" && i.DisplayName == "OpenAI Codex");
         Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "antigravity" && i.DisplayName == "Google Antigravity");
         Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "claude-code" && i.DisplayName == "Claude Code");
-        Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "grok-build" && i.DisplayName == "Grok Build");
+        Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "grok-build" && i.DisplayName == "SuperGrok");
         Assert.Contains(settingsVm.ProviderSetupItems, i => i.ProviderId == "github-copilot" && i.DisplayName == "GitHub Copilot");
     }
 
@@ -63,7 +90,7 @@ public class SettingsProviderSetupTests
     [InlineData("codex", "OpenAI Codex", "Codex", "AIQuotaBar requires the Codex CLI. Install it, then rescan.")]
     [InlineData("antigravity", "Google Antigravity", "Antigravity", "AIQuotaBar requires the Antigravity CLI (agy). Install it, then rescan.")]
     [InlineData("claude-code", "Claude Code", "Claude", "AIQuotaBar requires the Claude Code CLI. Install it, then rescan.")]
-    [InlineData("grok-build", "Grok Build", "Grok", "AIQuotaBar requires the Grok CLI. Install it, then rescan.")]
+    [InlineData("grok-build", "SuperGrok", "Grok", "AIQuotaBar requires the Grok CLI. Install it, then rescan.")]
     [InlineData("github-copilot", "GitHub Copilot", "Copilot", "AIQuotaBar requires the GitHub Copilot CLI. Install it, then rescan.")]
     public void ProviderSetupItem_NotDetectedState_FormatsCorrectly(string id, string name, string shortName, string expectedDetail)
     {
@@ -82,7 +109,7 @@ public class SettingsProviderSetupTests
         var item = new ProviderSetupItemViewModel(descriptor);
         item.UpdateStatus(ProviderDiscoveryStatus.NotDetected, null);
 
-        Assert.Equal("Not detected", item.StatusLabel);
+        Assert.Equal("Not installed", item.StatusLabel);
         Assert.Equal(expectedDetail, item.DetailText);
     }
 
@@ -110,7 +137,7 @@ public class SettingsProviderSetupTests
         item.UpdateStatus(ProviderDiscoveryStatus.Detected, section);
 
         Assert.Equal("Connected", item.StatusLabel);
-        Assert.Equal("Detected locally", item.DetailText);
+        Assert.Equal("Live quota", item.DetailText);
     }
 
     [Fact]
@@ -124,7 +151,7 @@ public class SettingsProviderSetupTests
         var item = new ProviderSetupItemViewModel(descriptor);
         item.UpdateStatus(ProviderDiscoveryStatus.Detected, section);
 
-        Assert.Equal("Sign-in required", item.StatusLabel);
+        Assert.Equal("CLI found · Sign in required", item.StatusLabel);
         Assert.Equal("Sign in via the Codex CLI, then rescan.", item.DetailText);
     }
 
@@ -171,8 +198,10 @@ public class SettingsProviderSetupTests
     {
         var settings = new AppSettings();
         var manager = new SettingsManager(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "settings.json"));
-        using var widgetVm = new WidgetViewModel();
-
+        var discovery = new ControlledDiscoveryService();
+        discovery.NextResult.SetResult(ProviderCatalog.All.Select(p =>
+            new ProviderDiscoveryResult(p.Id, ProviderDiscoveryStatus.NotDetected)).ToArray());
+        using var widgetVm = new WidgetViewModel(ProviderCatalog.All, discovery);
         using var settingsVm = new SettingsViewModel(settings, manager, widgetVm);
 
         Assert.True(settingsVm.CanRescan);
@@ -206,8 +235,13 @@ public class SettingsProviderSetupTests
         var scan = settingsVm.RescanProvidersAsync();
 
         Assert.True(settingsVm.IsRescanning);
-        Assert.Equal("Scanning...", settingsVm.RescanStatusText);
-        Assert.Equal("Scanning...", settingsVm.RescanButtonText);
+        Assert.False(settingsVm.CanRescan);
+        await settingsVm.RescanProvidersAsync();
+        Assert.False(scan.IsCompleted);
+        using var reopened = new SettingsViewModel(new AppSettings(), manager, widgetVm);
+        Assert.True(reopened.IsRescanning);
+        Assert.Equal("Testing providers...", settingsVm.RescanStatusText);
+        Assert.Equal("Testing providers...", settingsVm.RescanButtonText);
 
         discovery.NextResult.SetResult(new[]
         {
@@ -216,8 +250,10 @@ public class SettingsProviderSetupTests
         await scan;
 
         Assert.False(settingsVm.IsRescanning);
-        Assert.Equal("Scan complete: no supported providers detected.", settingsVm.RescanStatusText);
-        Assert.Equal("Rescan providers", settingsVm.RescanButtonText);
+        Assert.Matches(@"^Checked 1 provider at \d\d:\d\d:\d\d - 1 not installed$", settingsVm.RescanStatusText);
+        Assert.Equal("Test All Providers", settingsVm.RescanButtonText);
+        Assert.Equal(settingsVm.RescanStatusText, reopened.RescanStatusText);
+        Assert.False(reopened.IsRescanning);
 
         discovery.NextResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var repeat = settingsVm.RescanProvidersAsync();
@@ -227,7 +263,7 @@ public class SettingsProviderSetupTests
         });
         await repeat;
 
-        Assert.Equal("Scan complete: no supported providers detected.", settingsVm.RescanStatusText);
+        Assert.Matches(@"^Checked 1 provider at \d\d:\d\d:\d\d - 1 not installed$", settingsVm.RescanStatusText);
     }
 
     [Fact]
@@ -255,7 +291,7 @@ public class SettingsProviderSetupTests
 
         Assert.False(settingsVm.IsRescanning);
         Assert.True(settingsVm.CanRescan);
-        Assert.Equal("Scan failed. Unable to check provider installations.", settingsVm.RescanStatusText);
+        Assert.Matches(@"^Check failed at \d\d:\d\d:\d\d\. Unable to check provider installations\.$", settingsVm.RescanStatusText);
         Assert.DoesNotContain("private diagnostic", settingsVm.RescanStatusText, StringComparison.Ordinal);
 
         discovery.NextResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -265,7 +301,7 @@ public class SettingsProviderSetupTests
 
         Assert.False(settingsVm.IsRescanning);
         Assert.True(settingsVm.CanRescan);
-        Assert.Equal("Scan cancelled. Try again.", settingsVm.RescanStatusText);
+        Assert.Matches(@"^Check cancelled at \d\d:\d\d:\d\d\. Try again\.$", settingsVm.RescanStatusText);
 
         discovery.NextResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var detectedScan = settingsVm.RescanProvidersAsync();
@@ -275,7 +311,7 @@ public class SettingsProviderSetupTests
         });
         await detectedScan;
 
-        Assert.Contains("1 provider detected locally", settingsVm.RescanStatusText, StringComparison.Ordinal);
+        Assert.Contains("Checked 1 provider at", settingsVm.RescanStatusText, StringComparison.Ordinal);
         Assert.Contains("1 needs attention", settingsVm.RescanStatusText, StringComparison.Ordinal);
         Assert.DoesNotContain("connected", settingsVm.RescanStatusText, StringComparison.OrdinalIgnoreCase);
     }
@@ -332,7 +368,7 @@ public class SettingsProviderSetupTests
 
         // While open, changing provider status updates setup item
         section.ApplySnapshot(new ProviderSnapshot("codex", "OpenAI Codex", ProviderStatus.Unauthenticated, statusMessage: "Requires login"));
-        Assert.Equal("Sign-in required", codexItem.StatusLabel);
+        Assert.Equal("CLI found · Sign in required", codexItem.StatusLabel);
 
         // Dispose VM
         settingsVm.Dispose();
@@ -342,7 +378,7 @@ public class SettingsProviderSetupTests
             "codex", "OpenAI Codex", ProviderStatus.Available,
             windows: new[] { new QuotaWindow("primary", "5-Hour", 90.0, TimeSpan.FromHours(5), null, QuotaWindowStatus.Active) }));
 
-        Assert.Equal("Sign-in required", codexItem.StatusLabel); // Unchanged after disposal!
+        Assert.Equal("CLI found · Sign in required", codexItem.StatusLabel); // Unchanged after disposal!
     }
 
     [Fact]
@@ -370,7 +406,7 @@ public class SettingsProviderSetupTests
         var item = new ProviderSetupItemViewModel(descriptor);
         item.UpdateStatus(ProviderDiscoveryStatus.Detected, section);
 
-        Assert.Equal("Sign-in required", item.StatusLabel);
+        Assert.Equal("CLI found · Sign in required", item.StatusLabel);
         Assert.Equal(expectedDetail, item.DetailText);
     }
 }

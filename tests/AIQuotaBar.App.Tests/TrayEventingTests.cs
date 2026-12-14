@@ -127,7 +127,7 @@ public class TrayEventingTests
         // Must produce EXACTLY ONE aggregated notification for the entire multi-provider refresh!
         Assert.Single(notificationsReceived);
         var notif = notificationsReceived[0];
-        Assert.Equal("AIQuotaBar — Low quota", notif.Title);
+        Assert.Equal("AIQuotaBar - Low quota", notif.Title);
         Assert.Contains("Codex 5-Hour has 7% remaining", notif.Message);
         Assert.Contains("1 other quota window is also low", notif.Message);
     }
@@ -171,7 +171,7 @@ public class TrayEventingTests
         await section.RefreshAsync();
 
         Assert.Single(notifications);
-        Assert.Equal("AIQuotaBar — Low quota", notifications[0].Title);
+        Assert.Equal("AIQuotaBar - Low quota", notifications[0].Title);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class TrayEventingTests
         await vm.RefreshAllAsync();
 
         Assert.Single(notifications);
-        Assert.Equal("AIQuotaBar — Low quota", notifications[0].Title);
+        Assert.Equal("AIQuotaBar - Low quota", notifications[0].Title);
         Assert.DoesNotContain("other quota window", notifications[0].Message);
     }
 

@@ -1,5 +1,7 @@
 namespace AIQuotaBar.Providers.Codex.Normalization;
 
+using System.Globalization;
+using System.Text.Json;
 using AIQuotaBar.Core.Models;
 using AIQuotaBar.Core.Utils;
 using AIQuotaBar.Providers.Codex.Protocol;
@@ -8,8 +10,10 @@ public static class CodexUsageNormalizer
 {
     public static ProviderSnapshot Normalize(
         CodexRateLimitsResult? rateLimitsResult,
-        CodexAccountResult? accountResult = null)
+        CodexAccountResult? accountResult = null,
+        DateTimeOffset? observedAt = null)
     {
+        var observationTime = observedAt ?? DateTimeOffset.UtcNow;
         var plan = FormatPlanType(accountResult?.Account?.PlanType ?? rateLimitsResult?.RateLimits?.PlanType);
 
         if (rateLimitsResult == null)
@@ -21,7 +25,8 @@ public static class CodexUsageNormalizer
                     providerDisplayName: "OpenAI Codex",
                     status: ProviderStatus.Unauthenticated,
                     statusMessage: "Codex account requires login",
-                    accountPlan: plan);
+                    accountPlan: plan,
+                    timestamp: observationTime);
             }
 
             return new ProviderSnapshot(
@@ -29,7 +34,8 @@ public static class CodexUsageNormalizer
                 providerDisplayName: "OpenAI Codex",
                 status: ProviderStatus.Unavailable,
                 statusMessage: "No rate limit data returned",
-                accountPlan: plan);
+                accountPlan: plan,
+                timestamp: observationTime);
         }
 
         var windows = new List<QuotaWindow>();
@@ -59,8 +65,19 @@ public static class CodexUsageNormalizer
             AddWindow(windows, "secondary", mainSnapshot.Secondary, null, "Secondary Window");
         }
 
-        // 3. Determine status
-        var status = windows.Count > 0 ? ProviderStatus.Available : ProviderStatus.Unavailable;
+        var resetCredits = rateLimitsResult.RateLimitResetCredits
+            ?? rateLimitsResult.RateLimits?.RateLimitResetCredits
+            ?? rateLimitsResult.RateLimitsByLimitId?.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Value?.RateLimitResetCredits).FirstOrDefault(credits => credits is not null);
+        var credits = rateLimitsResult.Credits
+            ?? rateLimitsResult.RateLimits?.Credits
+            ?? rateLimitsResult.RateLimitsByLimitId?.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Value?.Credits).FirstOrDefault(info => info is not null);
+        var bankedResets = NormalizeBankedResets(resetCredits, observationTime);
+        var balanceLabel = FormatPositiveBalance(credits?.Balance);
+
+        var hasCredits = (resetCredits?.AvailableCount ?? bankedResets.Count) > 0 || balanceLabel != null;
+        var status = windows.Count > 0 || hasCredits ? ProviderStatus.Available : ProviderStatus.Unavailable;
         var statusMessage = windows.Count > 0 ? null : "No active quota windows returned by Codex";
 
         return new ProviderSnapshot(
@@ -69,7 +86,80 @@ public static class CodexUsageNormalizer
             status: status,
             statusMessage: statusMessage,
             accountPlan: plan,
-            windows: windows);
+            timestamp: observationTime,
+            windows: windows,
+            bankedResets: bankedResets,
+            reportedAvailableBankedResets: resetCredits?.AvailableCount is { } count ? Math.Max(0, count) : null,
+            prepaidBalanceLabel: balanceLabel);
+    }
+
+    private static IReadOnlyList<BankedResetCredit> NormalizeBankedResets(
+        CodexResetCreditsResult? resetCredits,
+        DateTimeOffset observedAt)
+    {
+        if (resetCredits?.Credits is not { Count: > 0 } credits)
+        {
+            return Array.Empty<BankedResetCredit>();
+        }
+
+        return credits
+            .Where(credit => credit is not null
+                && !string.IsNullOrWhiteSpace(credit.Id)
+                && !string.IsNullOrWhiteSpace(credit.Title)
+                && !string.IsNullOrWhiteSpace(credit.Status))
+            .Select(credit => new BankedResetCredit(
+                Id: credit.Id!,
+                Title: credit.Title!,
+                Description: credit.Description,
+                ResetType: credit.ResetType,
+                Status: credit.Status!,
+                GrantedAt: ParseUnixTime(credit.GrantedAt),
+                ExpiresAt: ParseUnixTime(credit.ExpiresAt)))
+            .Where(credit => credit.IsAvailable(observedAt))
+            .DistinctBy(credit => credit.Id, StringComparer.Ordinal)
+            .OrderBy(credit => credit.ExpiresAt ?? DateTimeOffset.MaxValue)
+            .ThenBy(credit => credit.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static DateTimeOffset? ParseUnixTime(long? timestamp)
+    {
+        if (timestamp is not { } seconds)
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static string? FormatPositiveBalance(JsonElement? balance)
+    {
+        if (balance is not { } value)
+        {
+            return null;
+        }
+
+        var text = value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
+
+        if (!decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount)
+            || amount <= 0)
+        {
+            return null;
+        }
+
+        return $"{amount.ToString("0.##", CultureInfo.InvariantCulture)} credits";
     }
 
     private static void AddWindow(
@@ -102,22 +192,10 @@ public static class CodexUsageNormalizer
         var displayName = string.IsNullOrWhiteSpace(limitName)
             ? durationLabel
             : $"{limitName.Trim()} · {durationLabel}";
-        
-        DateTimeOffset? resetsAt = null;
-        if (window.ResetsAt.HasValue && window.ResetsAt.Value > 0)
-        {
-            try
-            {
-                resetsAt = DateTimeOffset.FromUnixTimeSeconds(window.ResetsAt.Value);
-            }
-            catch
-            {
-                // Invalid epoch value
-            }
-        }
 
+        DateTimeOffset? resetsAt = window.ResetsAt is > 0 ? ParseUnixTime(window.ResetsAt) : null;
         var status = rawUsedPercent >= 100
-            ? QuotaWindowStatus.Exhausted 
+            ? QuotaWindowStatus.Exhausted
             : QuotaWindowStatus.Active;
 
         return new QuotaWindow(

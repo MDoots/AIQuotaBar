@@ -33,7 +33,7 @@ public class TrayDiscoveryHealthTests
 
         var state = TrayHealthCalculator.Calculate(new[] { section1, section2 });
 
-        Assert.Equal("AIQuotaBar — No providers detected", state.TooltipText);
+        Assert.Equal("AIQuotaBar - No providers detected", state.TooltipText);
         Assert.Equal("No supported providers detected", state.StatusMenuText);
         Assert.Equal(QuotaHealthLevel.Neutral, state.HealthLevel);
         Assert.False(state.HasVisibleQuotaData);
@@ -47,7 +47,7 @@ public class TrayDiscoveryHealthTests
 
         var state = TrayHealthCalculator.Calculate(new[] { section });
 
-        Assert.Equal("AIQuotaBar — Waiting for quota data", state.TooltipText);
+        Assert.Equal("AIQuotaBar - Waiting for quota data", state.TooltipText);
         Assert.Equal("Waiting for quota data", state.StatusMenuText);
         Assert.Equal(QuotaHealthLevel.Neutral, state.HealthLevel);
         Assert.False(state.HasVisibleQuotaData);
@@ -67,7 +67,7 @@ public class TrayDiscoveryHealthTests
 
         var state = TrayHealthCalculator.Calculate(new[] { section });
 
-        Assert.Equal("AIQuotaBar — No quota rows selected", state.TooltipText);
+        Assert.Equal("AIQuotaBar - No quota rows selected", state.TooltipText);
         Assert.Equal("No quota rows selected", state.StatusMenuText);
         Assert.Equal(QuotaHealthLevel.Neutral, state.HealthLevel);
     }

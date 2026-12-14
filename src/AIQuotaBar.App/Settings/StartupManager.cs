@@ -1,4 +1,4 @@
-﻿namespace AIQuotaBar.App.Settings;
+namespace AIQuotaBar.App.Settings;
 
 using AIQuotaBar.App.Platform;
 
@@ -12,12 +12,14 @@ public static class StartupManager
 
     public static async Task<bool> IsStartupEnabledAsync(IStartupHandler? customHandler = null)
     {
+        if (App.IsLocalReviewPreview && customHandler == null) return false;
         var handler = customHandler ?? GetDefaultHandler();
         return await handler.IsStartupEnabledAsync();
     }
 
     public static async Task<bool> SetStartupAsync(bool enable, IStartupHandler? customHandler = null)
     {
+        if (App.IsLocalReviewPreview && customHandler == null) return false;
         var handler = customHandler ?? GetDefaultHandler();
         return await handler.SetStartupAsync(enable);
     }
@@ -30,6 +32,8 @@ public static class StartupManager
         {
             return customHandler.IsStartupEnabledAsync().GetAwaiter().GetResult();
         }
+
+        if (App.IsLocalReviewPreview && getRegistryValue == null) return false;
 
         if (getRegistryValue != null)
         {
@@ -55,6 +59,8 @@ public static class StartupManager
         {
             return customHandler.SetStartupAsync(enable).GetAwaiter().GetResult();
         }
+
+        if (App.IsLocalReviewPreview) return false;
 
         if (setRegistryValue != null || deleteRegistryValue != null || executablePath != null)
         {

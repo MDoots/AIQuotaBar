@@ -11,6 +11,8 @@ public sealed class ProviderDescriptor
     public string AccentColor { get; init; } = "#10B981";
     public required Func<IUsageProvider> CreateProvider { get; init; }
     public required Func<string?> LocateExecutable { get; init; }
+    internal Func<Func<string?>, Func<bool>, IUsageProvider>? CreateWithExecutable { get; init; }
+    public Func<string?>? GetExecutableOverrideError { get; init; }
     public required Uri SetupUri { get; init; }
     public required IReadOnlyList<KnownQuotaWindowDescriptor> KnownQuotaWindows { get; init; }
 }

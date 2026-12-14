@@ -86,6 +86,7 @@ if ($NoRestore) { $restoreArgs += '--no-restore' }
     --self-contained true `
     "-p:PublishSingleFile=true" `
     "-p:PublishTrimmed=false" `
+    "-p:DebugType=embedded" `
     "-p:IncludeNativeLibrariesForSelfExtract=true" `
     "-p:IncludeAllContentForSelfExtract=true" `
     -o $outputDir

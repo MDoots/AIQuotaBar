@@ -2,8 +2,18 @@ namespace AIQuotaBar.App.Settings;
 
 using AIQuotaBar.App.Layout;
 
-public sealed class AppSettings
+public enum RefreshCadencePreset { Balanced, Fast, LowPower }
+
+public sealed partial class AppSettings
 {
+    public List<string> ProviderOrder { get; set; } = [];
+    public int LowQuotaThresholdPercent { get; set; } = 10;
+    public bool RecoveryNotificationsEnabled { get; set; } = true;
+    public bool SurplusReminderEnabled { get; set; }
+    public double UnfocusedWidgetOpacity { get; set; } = 1;
+    public RefreshCadencePreset RefreshCadencePreset { get; set; }
+
+    public FloatingMonitorAnchor? FloatingAnchor { get; set; }
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
     public double? WidgetWidth { get; set; }
@@ -20,6 +30,11 @@ public sealed class AppSettings
 
     public void NormalizeVisibilityDictionaries()
     {
+        NormalizePowerOptions();
+        ProviderOrder = (ProviderOrder ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (LowQuotaThresholdPercent is not (5 or 10 or 15 or 20 or 30)) LowQuotaThresholdPercent = 10;
+        UnfocusedWidgetOpacity = double.IsFinite(UnfocusedWidgetOpacity) ? Math.Clamp(UnfocusedWidgetOpacity, .6, 1) : 1;
+        if (!Enum.IsDefined(RefreshCadencePreset)) RefreshCadencePreset = RefreshCadencePreset.Balanced;
         if (!Enum.IsDefined(typeof(WidgetDockMode), DockMode))
         {
             DockMode = WidgetDockMode.Floating;
@@ -73,6 +88,12 @@ public sealed class AppSettings
             return true;
         }
 
+        var alias = CodexAlias(providerId, windowId);
+        if (alias != null && QuotaWindowVisibility != null)
+        {
+            if (QuotaWindowVisibility.TryGetValue($"codex:codex_{alias}", out var canonical)) return canonical;
+            if (QuotaWindowVisibility.TryGetValue($"codex:{alias}", out var legacy)) return legacy;
+        }
         var key = $"{providerId}:{windowId}";
         if (QuotaWindowVisibility != null && QuotaWindowVisibility.TryGetValue(key, out var isVisible))
         {
@@ -94,7 +115,27 @@ public sealed class AppSettings
         ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(windowId);
         QuotaWindowVisibility ??= new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        if (CodexAlias(providerId, windowId) is { } alias)
+        {
+            QuotaWindowVisibility[$"codex:{alias}"] = isVisible;
+            QuotaWindowVisibility[$"codex:codex_{alias}"] = isVisible;
+            return;
+        }
         QuotaWindowVisibility[$"{providerId}:{windowId}"] = isVisible;
+    }
+
+    private static string? CodexAlias(string provider, string window) =>
+        provider.Equals("codex", StringComparison.OrdinalIgnoreCase) ? window.ToLowerInvariant() switch
+        {
+            "primary" or "codex_primary" => "primary",
+            "secondary" or "codex_secondary" => "secondary",
+            _ => null
+        } : null;
+
+    public int OrderOf(string provider)
+    {
+        int index = ProviderOrder.FindIndex(id => string.Equals(id, provider, StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? int.MaxValue : index;
     }
 
     public void ResetVisibilityDefaults()

@@ -60,8 +60,9 @@ public class ClaudeCodeUsageProviderTests
         var provider = new ClaudeCodeUsageProvider(runner, () => "fixture.exe");
         var snapshot = await provider.GetUsageAsync();
         Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
-        Assert.Contains("view /usage", snapshot.StatusMessage);
+        Assert.Contains("Connect Claude Code live quota via Status Line in Settings", snapshot.StatusMessage);
         Assert.Empty(snapshot.Windows);
+        Assert.False(runner.CaptureUsageCalled);
     }
 
     [Fact]
@@ -106,31 +107,34 @@ public class ClaudeCodeUsageProviderTests
     }
 
     [Fact]
-    public async Task GetUsageAsync_WhenLoggedIn_CapturesAndNormalizes()
+    public async Task GetUsageAsync_WhenLoggedIn_ReadsStatusLineCache()
     {
-        var runner = new MockClaudeProcessRunner
+        var now = DateTimeOffset.UtcNow;
+        var path = Path.Combine(Path.GetTempPath(), "aiquotabar-claude-statusline-" + Guid.NewGuid().ToString("N") + ".json");
+        var json = System.Text.Json.JsonSerializer.Serialize(new
         {
-            AuthStatusResult = new ClaudeAuthStatusResult
+            rate_limits = new
             {
-                LoggedIn = true,
-                SubscriptionTier = "Claude Pro"
+                five_hour = new { used_percentage = 20, resets_at = now.AddHours(2).ToUnixTimeSeconds() },
+                seven_day = new { used_percentage = 35, resets_at = now.AddDays(4).ToUnixTimeSeconds() }
             },
-            UsageOutput = "Current session allowance: 20% used\n> "
-        };
-
-        var provider = new ClaudeCodeUsageProvider(
-            runner: runner,
-            executableLocator: () => @"C:\npm\claude.cmd");
-
-        var snapshot = await provider.GetUsageAsync();
-
-        Assert.Equal(ProviderStatus.Available, snapshot.Status);
-        Assert.Equal("Claude Pro", snapshot.AccountPlan);
-        Assert.Single(snapshot.Windows);
-        Assert.Equal(80.0, snapshot.Windows[0].RemainingPercent);
-        Assert.True(runner.CaptureUsageCalled);
+            model = new { display_name = "Claude Pro" },
+            updated_at = now
+        });
+        await File.WriteAllTextAsync(path, json);
+        try
+        {
+            var runner = new MockClaudeProcessRunner { AuthStatusResult = new ClaudeAuthStatusResult { LoggedIn = true, AuthMethod = "oauth", ApiProvider = "firstParty", SubscriptionTier = "Claude Pro" } };
+            var provider = new ClaudeCodeUsageProvider(runner, () => "fixture.exe", statusLineCacheLocator: () => path);
+            var snapshot = await provider.GetUsageAsync();
+            Assert.Equal(ProviderStatus.Available, snapshot.Status);
+            Assert.Equal("Claude Pro", snapshot.AccountPlan);
+            Assert.Equal(2, snapshot.Windows.Count);
+            Assert.Equal(80.0, snapshot.Windows[0].RemainingPercent);
+            Assert.False(runner.CaptureUsageCalled);
+        }
+        finally { File.Delete(path); }
     }
-
     [Fact]
     public async Task GetUsageAsync_WhenTimeout_ReturnsTimeout()
     {
@@ -186,8 +190,9 @@ public class ClaudeCodeUsageProviderTests
         var snapshot = await provider.GetUsageAsync();
 
         Assert.Equal(ProviderStatus.Available, snapshot.Status);
-        Assert.Equal("Usage-based billing — no fixed Claude Code quota", snapshot.StatusMessage);
+        Assert.Equal("Usage-based billing - no fixed Claude Code quota", snapshot.StatusMessage);
         Assert.Empty(snapshot.Windows);
+        Assert.False(runner.CaptureUsageCalled);
     }
 
     // =========================================================================

@@ -14,6 +14,7 @@ public sealed class SettingsManager
     private readonly string _settingsFilePath;
 
     public string SettingsFilePath => _settingsFilePath;
+    internal string HistoryFilePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(_settingsFilePath))!, "history.json");
     public bool SettingsFileExists => File.Exists(_settingsFilePath);
 
     public SettingsManager(string? customPath = null)
@@ -48,6 +49,7 @@ public sealed class SettingsManager
             if (settings != null)
             {
                 settings.NormalizeVisibilityDictionaries();
+                settings.NormalizeProviderExecutableOverrides();
                 return settings;
             }
             return new AppSettings();
@@ -63,23 +65,20 @@ public sealed class SettingsManager
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        try { SaveChecked(settings); }
+        catch { /* Keep the running widget usable when settings cannot be saved. */ }
+    }
+
+    internal void SaveChecked(AppSettings settings)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(_settingsFilePath))!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, Path.GetRandomFileName());
         try
         {
-            var directory = Path.GetDirectoryName(_settingsFilePath);
-            if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var json = JsonSerializer.Serialize(settings, JsonOptions);
-            var tempFile = _settingsFilePath + ".tmp";
-
-            File.WriteAllText(tempFile, json);
-            File.Move(tempFile, _settingsFilePath, overwrite: true);
+            File.WriteAllText(temporary, JsonSerializer.Serialize(settings, JsonOptions));
+            File.Move(temporary, _settingsFilePath, overwrite: true);
         }
-        catch
-        {
-            // Ignore settings save errors gracefully (e.g. disk write failure)
-        }
+        finally { File.Delete(temporary); }
     }
 }

@@ -1,0 +1,10 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <DesktopMSBuild Condition="'$(WapProjTargetsPath)' != ''">$(WapProjTargetsPath)\..\..\Current\Bin\amd64\MSBuild.exe</DesktopMSBuild>
+  </PropertyGroup>
+  <Target Name="Build">
+    <Error Condition="!Exists('$(DesktopMSBuild)')" Text="Install Visual Studio MSBuild with Windows Application Packaging support to build AIQuotaBar.Package." />
+    <Exec Command="&quot;$(DesktopMSBuild)&quot; &quot;$(MSBuildProjectFullPath)&quot; -restore -t:Build -p:Configuration=$(Configuration) -p:Platform=x64 -p:AppxPackageSigningEnabled=false -nologo -v:minimal"
+          EnvironmentVariables="MSBuildExtensionsPath=;MSBuildSDKsPath=;MSBUILD_EXE_PATH="/>
+  </Target>
+</Project>

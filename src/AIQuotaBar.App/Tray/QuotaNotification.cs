@@ -5,7 +5,11 @@ using System.Windows.Forms;
 public enum QuotaNotificationType
 {
     LowQuota,
-    QuotaExhausted
+    QuotaExhausted,
+    VerifiedRecovery,
+    Surplus,
+    PredictiveDepletion,
+    BankedResetExpiring
 }
 
 public sealed record QuotaNotification(

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using AIQuotaBar.ProviderCommon;
 
 namespace AIQuotaBar.Providers.Codex.Transport;
 
@@ -15,11 +16,15 @@ internal static class ProcessIo
         catch { return Path.GetTempPath(); }
     }
 
-    internal static void ValidateExecutable(string path)
+    internal static void ValidateExecutable(string path, bool allowScriptExecutable = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (OperatingSystem.IsWindows() && !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
-            throw new NotSupportedException("A native provider executable is required.");
+        if (OperatingSystem.IsWindows()) LocalExecutableLauncher.Validate(path, allowScriptExecutable);
+    }
+
+    internal static void ConfigureCommand(ProcessStartInfo startInfo, string executablePath, IEnumerable<string> arguments, bool allowScriptExecutable = false)
+    {
+        LocalExecutableLauncher.Configure(startInfo, executablePath, arguments, allowScriptExecutable);
     }
 
     internal static async Task<string> ReadBoundedAsync(StreamReader reader, bool capture, CancellationToken token)

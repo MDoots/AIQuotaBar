@@ -5,6 +5,11 @@ using System.Text;
 
 public sealed class StandardGrokProcessRunner : IGrokProcessRunner
 {
+    private readonly Func<bool> _allowScriptExecutable;
+
+    public StandardGrokProcessRunner(Func<bool>? allowScriptExecutable = null) =>
+        _allowScriptExecutable = allowScriptExecutable ?? (() => false);
+
     private sealed class ProcessSession(StreamWriter writer, StreamReader reader) : IGrokProcessSession
     {
         private readonly BoundedLineReader _reader = new(reader);
@@ -21,7 +26,7 @@ public sealed class StandardGrokProcessRunner : IGrokProcessRunner
         Func<IGrokProcessSession, CancellationToken, Task> sessionAction, TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        ProcessIo.ValidateExecutable(executablePath);
+        ProcessIo.ValidateExecutable(executablePath, _allowScriptExecutable());
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(sessionAction);
         cancellationToken.ThrowIfCancellationRequested();
@@ -40,7 +45,7 @@ public sealed class StandardGrokProcessRunner : IGrokProcessRunner
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false)
         };
-        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        ProcessIo.ConfigureCommand(startInfo, executablePath, arguments, _allowScriptExecutable());
         Process? process = null;
         Task? sessionTask = null;
         Task? stderrTask = null;

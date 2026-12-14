@@ -3,11 +3,17 @@ namespace AIQuotaBar.Providers.GitHubCopilot.Adapter;
 using System.Reflection;
 using GitHub.Copilot;
 using GitHub.Copilot.Rpc;
+using AIQuotaBar.ProviderCommon;
 
 public sealed class StandardCopilotClientAdapter : ICopilotClientAdapter
 {
+    private readonly Func<bool> _allowScriptExecutable;
     private string? _accountFingerprint;
     public string? AccountScope { get; private set; }
+
+    public StandardCopilotClientAdapter(Func<bool>? allowScriptExecutable = null) =>
+        _allowScriptExecutable = allowScriptExecutable ?? (() => false);
+
     public async Task<CopilotFetchResult> FetchQuotasAsync(
         string executablePath,
         TimeSpan timeout,
@@ -28,9 +34,10 @@ public sealed class StandardCopilotClientAdapter : ICopilotClientAdapter
             workingDir = Path.GetTempPath();
         }
 
+        var launchTarget = LocalExecutableLauncher.Create(executablePath, Array.Empty<string>(), _allowScriptExecutable());
         var options = new CopilotClientOptions
         {
-            Connection = RuntimeConnection.ForStdio(path: executablePath),
+            Connection = RuntimeConnection.ForStdio(path: launchTarget.FileName, args: launchTarget.Arguments.ToList()),
             WorkingDirectory = workingDir,
             UseLoggedInUser = true
         };

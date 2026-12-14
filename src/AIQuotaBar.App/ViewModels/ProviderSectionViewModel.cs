@@ -1,6 +1,7 @@
 namespace AIQuotaBar.App.ViewModels;
 
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows;
 using AIQuotaBar.App.Layout;
 using AIQuotaBar.App.Providers;
@@ -14,7 +15,10 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
     private readonly TimeSpan _refreshInterval;
     private readonly string? _shortDisplayName;
     private readonly string _accentColor;
+    private readonly Func<string?>? _executableOverrideError;
+    private long? _lastRefreshLatencyMilliseconds;
     private CancellationTokenSource? _currentRefreshCts;
+    private TaskCompletionSource? _pendingPoll;
     private bool _disposed;
     private WidgetLayoutMode _layoutMode = WidgetLayoutMode.Full;
 
@@ -28,10 +32,16 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
     private string? _statusMessage;
     private DateTimeOffset? _lastRefreshedAt;
     private DateTimeOffset? _lastSuccessfulRefreshAt;
+    private DateTimeOffset? _lastPollAttemptAt;
     private bool _isQuotaStale;
     private string? _accountScope;
     private AppSettings? _lastSettings;
     private readonly List<QuotaWindowViewModel> _allWindows = new();
+
+    internal ProviderSnapshot? LastSnapshot { get; private set; }
+    internal bool IsAuthOnly => ProviderId == "claude-code" && Status == ProviderStatus.Unavailable &&
+        (StatusMessage?.Contains("Automatic quota is unavailable", StringComparison.OrdinalIgnoreCase) == true ||
+         StatusMessage?.Contains("Connect Claude Code live quota", StringComparison.OrdinalIgnoreCase) == true);
 
     public string ProviderId => _provider.Id;
     public IUsageProvider Provider => _provider;
@@ -72,7 +82,7 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         IsVisibleByPreference &&
         DiscoveryStatus != ProviderDiscoveryStatus.NotDetected &&
         DiscoveryStatus != ProviderDiscoveryStatus.Checking &&
-        (VisibleWindows.Count > 0 || (_allWindows.Count == 0 && (HasStatusMessage || IsLoading)));
+        (VisibleWindows.Count > 0 || (_allWindows.Count == 0 && (HasStatusMessage || AvailableBankedResetsCount > 0 || PrepaidBalanceLabel != null || IsLoading)));
 
     public bool IsCompactMode
     {
@@ -98,6 +108,7 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(DisplayProviderName));
                 OnPropertyChanged(nameof(ShowAccountPlan));
                 OnPropertyChanged(nameof(CardPadding));
+                OnPropertyChanged(nameof(ShowBankedResets));
                 foreach (var window in _allWindows)
                 {
                     window.LayoutMode = value;
@@ -128,6 +139,31 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
 
     public string DockedDisplayName => ShortDisplayName;
 
+    public int AvailableBankedResetsCount => LastSnapshot?.AvailableBankedResetCount(DateTimeOffset.Now) ?? 0;
+    public bool ShowBankedResets => AvailableBankedResetsCount > 0 && LayoutMode != WidgetLayoutMode.Micro;
+    public string BankedResetLabel => AvailableBankedResetsCount == 1 ? "⚡ 1 reset" : $"⚡ {AvailableBankedResetsCount} resets";
+    public string? PrepaidBalanceLabel => LastSnapshot?.PrepaidBalanceLabel;
+    public string BankedResetTooltip
+    {
+        get
+        {
+            var now = DateTimeOffset.Now;
+            var details = LastSnapshot?.BankedResets.Where(c => c.IsAvailable(now))
+                .Select(c => $"{c.Title} · {new BankedResetRow(ProviderId, ProviderName, c, now).Expiry}").ToList() ?? [];
+            if (details.Count < AvailableBankedResetsCount) details.Add("Some expiry details have not been reported.");
+            return string.Join(Environment.NewLine, details);
+        }
+    }
+
+    private void NotifyCredits()
+    {
+        OnPropertyChanged(nameof(AvailableBankedResetsCount));
+        OnPropertyChanged(nameof(ShowBankedResets));
+        OnPropertyChanged(nameof(BankedResetLabel));
+        OnPropertyChanged(nameof(BankedResetTooltip));
+        OnPropertyChanged(nameof(PrepaidBalanceLabel));
+    }
+
     public string? AccountPlan
     {
         get => _accountPlan;
@@ -142,7 +178,7 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
     }
 
     public bool HasAccountPlan => !string.IsNullOrWhiteSpace(AccountPlan);
-    public bool ShowAccountPlan => _layoutMode == WidgetLayoutMode.Full && !_isCompactMode && HasAccountPlan;
+    public bool ShowAccountPlan => _layoutMode == WidgetLayoutMode.Full && !_isCompactMode && HasAccountPlan && !string.Equals(ProviderName, AccountPlan, StringComparison.OrdinalIgnoreCase);
 
     public ProviderStatus Status
     {
@@ -200,7 +236,10 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         ? "Refresh timed out · showing last update"
         : "Refresh failed · showing last update";
 
-    public string StaleDetails => "Previously observed quota. Current account and allowance could not be verified; refresh after changing accounts.";
+    public string StaleDetails => LastSuccessfulRefreshAt is { } read
+        ? $"Quota last read {read.ToLocalTime():g}. The latest check could not verify this account or allowance."
+        : "The latest check could not verify this account or allowance.";
+
 
     public bool IsLoading
     {
@@ -217,13 +256,46 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
     public DateTimeOffset? LastRefreshedAt
     {
         get => _lastRefreshedAt;
-        private set => SetProperty(ref _lastRefreshedAt, value);
+        private set
+        {
+            if (SetProperty(ref _lastRefreshedAt, value)) OnPropertyChanged(nameof(LastPollText));
+        }
     }
 
     public DateTimeOffset? LastSuccessfulRefreshAt
     {
         get => _lastSuccessfulRefreshAt;
-        private set => SetProperty(ref _lastSuccessfulRefreshAt, value);
+        private set
+        {
+            if (SetProperty(ref _lastSuccessfulRefreshAt, value))
+            {
+                OnPropertyChanged(nameof(LastPollText));
+                OnPropertyChanged(nameof(StaleDetails));
+            }
+        }
+    }
+
+    public long? LastRefreshLatencyMilliseconds
+    {
+        get => _lastRefreshLatencyMilliseconds;
+        private set
+        {
+            if (SetProperty(ref _lastRefreshLatencyMilliseconds, value)) OnPropertyChanged(nameof(LastPollText));
+        }
+    }
+
+    public string LastPollText
+    {
+        get
+        {
+            var data = LastSuccessfulRefreshAt is { } success && HasWindows
+                ? $"Quota read {success.ToLocalTime():t}" : "No current quota reading";
+            var attemptedAt = _lastPollAttemptAt ?? LastRefreshedAt;
+            return attemptedAt is { } attempt
+                ? $"{data} • Last attempt {attempt.ToLocalTime():t}" +
+                    (LastRefreshLatencyMilliseconds is { } latency ? $" ({latency} ms)" : "")
+                : "Not polled yet";
+        }
     }
 
     public IReadOnlyList<QuotaWindowViewModel> AllWindows => _allWindows;
@@ -237,7 +309,8 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         TimeSpan refreshInterval,
         string? shortDisplayName = null,
         string? accentColor = null,
-        ProviderDiscoveryStatus initialDiscoveryStatus = ProviderDiscoveryStatus.Detected)
+        ProviderDiscoveryStatus initialDiscoveryStatus = ProviderDiscoveryStatus.Detected,
+        Func<string?>? executableOverrideError = null)
     {
         _provider = provider ?? throw new ArgumentNullException(nameof(provider));
         _refreshInterval = refreshInterval;
@@ -248,6 +321,7 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
             ? accentColor
             : "#6B7280";
         _discoveryStatus = initialDiscoveryStatus;
+        _executableOverrideError = executableOverrideError;
     }
 
     public ProviderSectionViewModel(
@@ -259,7 +333,7 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
     {
     }
 
-    public void ApplyDiscoveryStatus(ProviderDiscoveryStatus status)
+    public void ApplyDiscoveryStatus(ProviderDiscoveryStatus status, string? safeMessage = null)
     {
         var wasDetectedOrHasWindows = _discoveryStatus == ProviderDiscoveryStatus.Detected || _allWindows.Count > 0;
         DiscoveryStatus = status;
@@ -274,13 +348,17 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
             {
                 void Clear()
                 {
+                    LastSnapshot = null;
+                    NotifyCredits();
                     _allWindows.Clear();
                     Windows.Clear();
                     VisibleWindows.Clear();
                     AccountPlan = null;
                     Status = ProviderStatus.Unavailable;
                     StatusMessage = null;
-                    LastRefreshedAt = null;
+                    _lastPollAttemptAt = null;
+        LastRefreshedAt = null;
+        OnPropertyChanged(nameof(LastPollText));
                     LastSuccessfulRefreshAt = null;
                     IsQuotaStale = false;
 
@@ -306,9 +384,21 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         else if (status == ProviderDiscoveryStatus.Error)
         {
             Status = ProviderStatus.Unavailable;
-            StatusMessage = "Local provider check encountered an error.";
+            StatusMessage = safeMessage ?? "Local provider check encountered an error.";
         }
     }
+
+    internal void InvalidatePendingPoll()
+    {
+        var previous = _currentRefreshCts;
+        _currentRefreshCts = null;
+        previous?.Cancel();
+        IsLoading = false;
+        IsQuotaStale = _allWindows.Count > 0;
+    }
+
+    internal Task TestQuotaAsync(CancellationToken token) => IsLoading && _pendingPoll is { } pending
+        ? pending.Task.WaitAsync(token) : RefreshAsync(token);
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
@@ -317,19 +407,28 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingPoll = pending;
         IsLoading = true;
         _currentRefreshCts?.Cancel();
         _currentRefreshCts?.Dispose();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _currentRefreshCts = cts;
+        var elapsed = Stopwatch.StartNew();
 
         try
         {
-            var snapshot = await _provider.GetUsageAsync(cts.Token).ConfigureAwait(true);
+            var configuredPathError = _executableOverrideError?.Invoke();
+            var snapshot = configuredPathError is not null
+                ? new ProviderSnapshot(ProviderId, ProviderName, ProviderStatus.Error, configuredPathError)
+                : await _provider.GetUsageAsync(cts.Token).ConfigureAwait(true);
 
             if (!_disposed && !cts.IsCancellationRequested && ReferenceEquals(_currentRefreshCts, cts) && DiscoveryStatus != ProviderDiscoveryStatus.NotDetected)
             {
+                if (snapshot.Status != ProviderStatus.Cancelled) _lastPollAttemptAt = DateTimeOffset.Now;
                 ApplySnapshot(snapshot);
+                OnPropertyChanged(nameof(LastPollText));
+                if (configuredPathError != null) StatusMessage = configuredPathError;
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || cts.IsCancellationRequested)
@@ -340,31 +439,25 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         {
             if (!_disposed && !cts.IsCancellationRequested && ReferenceEquals(_currentRefreshCts, cts) && DiscoveryStatus != ProviderDiscoveryStatus.NotDetected)
             {
-                LastRefreshedAt = DateTimeOffset.UtcNow;
-                if (_allWindows.Count > 0)
-                {
-                    Status = ProviderStatus.Error;
-                    IsQuotaStale = true;
-                    StatusMessage = "Refresh failed · showing last update";
-                    ApplyVisibilityFilterInternal(_lastSettings);
-                }
-                else
-                {
-                    Status = ProviderStatus.Error;
-                    IsQuotaStale = false;
-                    StatusMessage = $"Unable to communicate with {_provider.DisplayName}";
-                }
+                _lastPollAttemptAt = DateTimeOffset.Now;
+                ApplySnapshot(new ProviderSnapshot(ProviderId, ProviderName, ProviderStatus.Error));
+                OnPropertyChanged(nameof(LastPollText));
+
             }
         }
         finally
         {
+            elapsed.Stop();
             cts.Dispose();
+            if (ReferenceEquals(_pendingPoll, pending)) _pendingPoll = null;
             if (ReferenceEquals(_currentRefreshCts, cts))
             {
+                LastRefreshLatencyMilliseconds = elapsed.ElapsedMilliseconds;
                 _currentRefreshCts = null;
                 IsLoading = false;
                 OnPropertyChanged(nameof(ShouldDisplayInWidget));
             }
+            pending.TrySetResult();
         }
     }
 
@@ -379,6 +472,8 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
         {
             window.RefreshCountdown();
         }
+        NotifyCredits();
+        OnPropertyChanged(nameof(LastPollText));
     }
 
     public void ApplySnapshot(ProviderSnapshot snapshot)
@@ -400,6 +495,11 @@ public sealed class ProviderSectionViewModel : ViewModelBase, IDisposable
                 DiscoveryStatus = ProviderDiscoveryStatus.Detected;
             }
 
+            if (snapshot.Status != ProviderStatus.Cancelled)
+            {
+                LastSnapshot = snapshot;
+                NotifyCredits();
+            }
             // Cancellation never changes entitlement or cached-account state.
             if (snapshot.Status != ProviderStatus.Cancelled && snapshot.AccountScope != null)
             {

@@ -3,6 +3,9 @@ namespace AIQuotaBar.App.Tray;
 using System.Drawing;
 using System.Windows.Forms;
 using AIQuotaBar.App.Layout;
+using AIQuotaBar.App.Health;
+using AIQuotaBar.Core.Utils;
+using AIQuotaBar.Core.Analytics;
 using AIQuotaBar.App.Settings;
 using AIQuotaBar.App.ViewModels;
 
@@ -21,6 +24,10 @@ public sealed class TrayManager : IDisposable
     private readonly ToolStripMenuItem _compactModeMenuItem;
     private readonly ToolStripMenuItem _alwaysOnTopMenuItem;
     private readonly ToolStripMenuItem _startWithWindowsMenuItem;
+    private readonly ToolStripMenuItem _trayIconMenuItem;
+    private readonly ToolStripMenuItem _healthBarsMenuItem;
+    private readonly ToolStripMenuItem _lowestPercentMenuItem;
+    private readonly List<ToolStripMenuItem> _pinnedProviderItems = [];
     private readonly ToolStripMenuItem _exitMenuItem;
 
     private readonly WidgetViewModel _viewModel;
@@ -31,6 +38,15 @@ public sealed class TrayManager : IDisposable
     private readonly Func<bool>? _isNotificationsEnabled;
     private readonly QuotaNotificationEvaluator _notificationEvaluator;
 
+    internal Action? SaveAlertSettings { get; set; }
+    internal AppSettings? AlertSettings { get; set; }
+    internal AppSettings? TraySettings { get; set; }
+    internal Action? SaveTraySettings { get; set; }
+    internal event Action<QuotaNotificationType, bool>? Activity;
+    internal Action<AlertMute>? SetMute { get; set; }
+    internal Action? ToggleGhost { get; set; }
+    internal Func<bool>? GhostActive { get; set; }
+    internal Func<bool>? CanToggleGhost { get; set; }
     private Icon? _currentDynamicIcon;
     private bool _disposed;
 
@@ -49,6 +65,7 @@ public sealed class TrayManager : IDisposable
         _startWithWindowsChanged = startWithWindowsChanged;
         _isNotificationsEnabled = isNotificationsEnabled;
         _notificationEvaluator = new QuotaNotificationEvaluator();
+        _notificationEvaluator.ActivityOccurred += (kind, muted) => Activity?.Invoke(kind, muted);
 
         _contextMenu = new ContextMenuStrip();
 
@@ -131,13 +148,29 @@ public sealed class TrayManager : IDisposable
             CheckOnClick = true
         };
 
+        _trayIconMenuItem = new ToolStripMenuItem("Tray icon");
+        _healthBarsMenuItem = new ToolStripMenuItem("Health bars", null, (s, e) => ApplyTrayIconStyle(TrayIconStyle.HealthBars));
+        _lowestPercentMenuItem = new ToolStripMenuItem("Lowest remaining %", null, (s, e) => ApplyTrayIconStyle(TrayIconStyle.LowestPercent));
+        _trayIconMenuItem.DropDownItems.Add(_healthBarsMenuItem);
+        _trayIconMenuItem.DropDownItems.Add(_lowestPercentMenuItem);
+
         _exitMenuItem = new ToolStripMenuItem("Exit", null, (s, e) => _exitAction());
 
         _contextMenu.Items.Add(_showMenuItem);
         _contextMenu.Items.Add(_statusMenuItem);
         _contextMenu.Items.Add(_refreshMenuItem);
         _contextMenu.Items.Add(new ToolStripSeparator());
+        _contextMenu.Items.Add("Open Quota overview...", null, (_, _) => _viewModel.OpenWorkspaceRequested?.Invoke(null));
+        var muteMenu = new ToolStripMenuItem("Mute alerts");
+        foreach (var (text, value) in new[] { ("1 hour", AlertMute.OneHour), ("2 hours", AlertMute.TwoHours),
+            ("Until next restart", AlertMute.UntilRestart), ("Resume alerts", AlertMute.Resume) })
+            muteMenu.DropDownItems.Add(text, null, (_, _) => SetMute?.Invoke(value));
+        _contextMenu.Items.Add(muteMenu);
+        var ghost = new ToolStripMenuItem("Click-through ghost mode", null, (_, _) => ToggleGhost?.Invoke());
+        _contextMenu.Items.Add(ghost);
         _contextMenu.Items.Add(_settingsMenuItem);
+        _contextMenu.Items.Add(AIQuotaBar.App.Platform.SupportLink.MenuTitle, null, (_, _) => AIQuotaBar.App.Platform.SupportLink.Open());
+        _contextMenu.Items.Add(_trayIconMenuItem);
         _contextMenu.Items.Add(new ToolStripSeparator());
         _contextMenu.Items.Add(_windowModeMenuItem);
         _contextMenu.Items.Add(_compactModeMenuItem);
@@ -148,8 +181,13 @@ public sealed class TrayManager : IDisposable
 
         _contextMenu.Opening += async (s, e) =>
         {
+            muteMenu.Text = AlertSettings?.AlertsMuted(DateTimeOffset.UtcNow) == true ? "Alerts muted" : "Mute alerts";
+            ghost.Checked = GhostActive?.Invoke() == true;
+            ghost.ToolTipText = ghost.Checked ? "Ghost mode active - select here to interact" : "Let mouse clicks pass through the floating widget";
+            ghost.Enabled = CanToggleGhost?.Invoke() == true;
             var isEnabled = await StartupManager.IsStartupEnabledAsync();
             _startWithWindowsMenuItem.Checked = isEnabled;
+            SyncTrayIconMenu();
         };
 
         var initialState = TrayHealthCalculator.Calculate(_viewModel.Providers);
@@ -158,7 +196,7 @@ public sealed class TrayManager : IDisposable
 
         _notifyIcon = new NotifyIcon
         {
-            Text = initialState.TooltipText,
+            Text = BuildTooltip(_viewModel.Providers),
             Icon = _currentDynamicIcon,
             ContextMenuStrip = _contextMenu,
             Visible = true
@@ -238,13 +276,16 @@ public sealed class TrayManager : IDisposable
         var state = TrayHealthCalculator.Calculate(_viewModel.Providers);
 
         // 1. Update tooltip safely
-        _notifyIcon.Text = state.TooltipText;
+        _notifyIcon.Text = BuildTooltip(_viewModel.Providers);
 
         // 2. Update context menu status line
         _statusMenuItem.Text = state.StatusMenuText;
 
         // 3. Update dynamic icon with leak-free management
-        var newIcon = TrayIconFactory.CreateIcon(state.HealthLevel);
+        var numericWindow = SelectNumericWindow(_viewModel.Providers, TraySettings?.TrayIconStyle ?? TrayIconStyle.HealthBars, TraySettings?.PinnedTrayProviderId);
+        var newIcon = numericWindow is { } selected
+            ? TrayIconFactory.CreateNumericIcon(selected.Window.DisplayRemainingPercent, selected.Window.HealthLevel)
+            : TrayIconFactory.CreateIcon(state.HealthLevel);
         var oldIcon = _currentDynamicIcon;
 
         _notifyIcon.Icon = newIcon;
@@ -262,25 +303,129 @@ public sealed class TrayManager : IDisposable
                 w.RawDisplayName,
                 w.RemainingPercent,
                 w.Status,
-                p.IsQuotaStale)))
+                p.IsQuotaStale || !p.IsProviderDetected, w.ResetsAt, p.LastSnapshot?.Timestamp, p.LastSnapshot?.AccountScope, w.Pace)))
             .ToList();
 
         var isEnabled = _isNotificationsEnabled?.Invoke() ?? true;
 
-        if (evaluateNotifications)
-        {
-            var notification = _notificationEvaluator.Evaluate(visibleObservations, isEnabled);
-            if (notification != null)
+        var pro = _viewModel.IsPro;
+        var now = DateTimeOffset.UtcNow;
+        var readings = _viewModel.Providers
+            .Where(p => p.IsVisibleByPreference && p.IsProviderDetected && p.LastSnapshot != null)
+            .Select(p => new QuotaReading(p.LastSnapshot!, p.IsQuotaStale)).ToArray();
+        var notification = _notificationEvaluator.Evaluate(visibleObservations, isEnabled,
+            pro ? AlertSettings?.LowQuotaThresholdPercent ?? 10 : 10,
+            pro && AlertSettings?.RecoveryNotificationsEnabled == true,
+            pro && AlertSettings?.SurplusReminderEnabled == true, silent: !evaluateNotifications,
+            providerThreshold: id => AlertSettings?.EffectiveThreshold(id, pro) ?? 10,
+            predictive: pro && AlertSettings?.PredictiveAlertsEnabled == true,
+            muted: AlertSettings?.AlertsMuted(now) == true,
+            surplusEligible: obs =>
             {
-                _notifyIcon.ShowBalloonTip(3000, notification.Title, notification.Message, notification.Icon);
-            }
-        }
-        else
+                var reading = readings.FirstOrDefault(r => r.Snapshot.ProviderId == obs.ProviderId);
+                var window = reading?.Snapshot.Windows.FirstOrDefault(w => w.Id == obs.WindowId);
+                return window != null && QuotaAdvisor.IsSurplus(new(obs.ProviderId, obs.ProviderDisplayName, window),
+                    readings, now, TimeSpan.FromHours(1), 10, id => AlertSettings?.EffectiveThreshold(id, pro) ?? 10);
+            });
+        if (notification == null && pro && evaluateNotifications && AlertSettings is { } settings)
         {
-            // Visibility change only: synchronize evaluator state silently without firing alerts
-            _notificationEvaluator.Evaluate(visibleObservations, notificationsEnabled: false);
+            var fresh = _viewModel.Providers.Where(p => p.IsVisibleByPreference && p.IsProviderDetected && !p.IsQuotaStale)
+                .Select(p => p.LastSnapshot).OfType<Core.Models.ProviderSnapshot>();
+            notification = _notificationEvaluator.ExpiringCredit(fresh, DateTimeOffset.UtcNow, settings);
+            if (notification != null) SaveAlertSettings?.Invoke();
+        }
+        if (notification != null)
+            _notifyIcon.ShowBalloonTip(3000, notification.Title, notification.Message, notification.Icon);
+    }
+
+
+    internal void RefreshTraySettings()
+    {
+        SyncTrayIconMenu();
+        if (!_disposed) UpdateTrayState(evaluateNotifications: false);
+    }
+
+    private void ApplyTrayIconStyle(TrayIconStyle style, string? providerId = null)
+    {
+        if (TraySettings == null) return;
+        TraySettings.TrayIconStyle = style;
+        TraySettings.PinnedTrayProviderId = style == TrayIconStyle.PinnedProviderPercent ? providerId : null;
+        SaveTraySettings?.Invoke();
+        RefreshTraySettings();
+    }
+
+    private void SyncTrayIconMenu()
+    {
+        var settings = TraySettings;
+        _healthBarsMenuItem.Checked = settings?.TrayIconStyle == TrayIconStyle.HealthBars;
+        _lowestPercentMenuItem.Checked = settings?.TrayIconStyle == TrayIconStyle.LowestPercent;
+        foreach (var item in _pinnedProviderItems)
+        {
+            _trayIconMenuItem.DropDownItems.Remove(item);
+            item.Dispose();
+        }
+        _pinnedProviderItems.Clear();
+
+        foreach (var provider in _viewModel.Providers
+            .Where(provider => provider.IsProviderDetected)
+            .OrderBy(provider => provider.ProviderName, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var providerId = provider.ProviderId;
+            var item = new ToolStripMenuItem($"Pin: {provider.ShortDisplayName}", null,
+                (_, _) => ApplyTrayIconStyle(TrayIconStyle.PinnedProviderPercent, providerId))
+            {
+                Checked = settings?.TrayIconStyle == TrayIconStyle.PinnedProviderPercent &&
+                    string.Equals(settings.PinnedTrayProviderId, providerId, StringComparison.OrdinalIgnoreCase)
+            };
+            _pinnedProviderItems.Add(item);
+            _trayIconMenuItem.DropDownItems.Add(item);
         }
     }
+
+    private static IEnumerable<(ProviderSectionViewModel Provider, QuotaWindowViewModel Window)> TightestWindows(
+        IEnumerable<ProviderSectionViewModel> providers)
+    {
+        foreach (var provider in providers.Where(p => p.IsProviderDetected && p.IsVisibleByPreference && p.IsAvailable && !p.IsQuotaStale))
+        {
+            var tightest = provider.VisibleWindows.Where(w => w.HasKnownQuota).MinBy(w => w.RemainingPercent);
+            if (tightest != null) yield return (provider, tightest);
+        }
+    }
+
+    internal static string BuildTooltip(IEnumerable<ProviderSectionViewModel> providers)
+    {
+        var lines = new List<string> { "AIQuotaBar" };
+        var now = DateTimeOffset.Now;
+        foreach (var (provider, window) in TightestWindows(providers))
+        {
+            var countdown = window.ResetsAt is { } reset && reset > now
+                ? CountdownFormatter.FormatDuration(reset - now) : window.ResetCountdown;
+            var detail = string.IsNullOrEmpty(countdown) ? "" : $" ({countdown})";
+            lines.Add($"{provider.ShortDisplayName}: {window.DisplayRemainingPercent}%{detail}");
+        }
+        if (lines.Count == 1)
+        {
+            var state = TrayHealthCalculator.Calculate(providers);
+            return state.HasVisibleQuotaData ? "AIQuotaBar - Waiting for current quota" : state.TooltipText;
+        }
+        return TrayHealthCalculator.SafeTruncate(string.Join(Environment.NewLine, lines), 127);
+    }
+
+    internal static (ProviderSectionViewModel Provider, QuotaWindowViewModel Window)? SelectNumericWindow(
+        IEnumerable<ProviderSectionViewModel> providers, TrayIconStyle style, string? pinnedProviderId)
+    {
+        if (style == TrayIconStyle.HealthBars) return null;
+        var candidates = TightestWindows(providers).OrderBy(row => row.Window.RemainingPercent).ToArray();
+        if (style == TrayIconStyle.PinnedProviderPercent)
+        {
+            foreach (var row in candidates)
+                if (string.Equals(row.Provider.ProviderId, pinnedProviderId, StringComparison.OrdinalIgnoreCase)) return row;
+        }
+        return candidates.Length == 0 ? null : candidates[0];
+    }
+
+    internal void TestAlert() => _notifyIcon.ShowBalloonTip(3000, "AIQuotaBar - Test alert",
+        "Windows notifications are available for AIQuotaBar.", ToolTipIcon.Info);
 
     public void UpdateStartWithWindowsChecked(bool enabled)
     {

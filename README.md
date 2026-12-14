@@ -12,9 +12,13 @@
 
 ---
 
+## New in 1.4.1
+
+AIQuotaBar is free. It offers a numeric tray icon, adjustable widget text size, timestamped provider health checks, redacted diagnostics and settings backup.
+
 ## Key Features
 
-* **Five Provider Integrations:** Monitor available quota and setup status for OpenAI Codex, Google Antigravity, Claude Code, Grok Build, and GitHub Copilot. Claude Code currently provides authentication status only.
+* **Five Provider Integrations:** Monitor available quota and setup status for OpenAI Codex, Google Antigravity, Claude Code, SuperGrok and GitHub Copilot. Claude Code can share live limits through its official status line.
 * **Local-First & Private:** Direct local inter-process communication (IPC) with official installed tools. No telemetry, no analytics, and no remote server backend.
 * **Provider-Owned Authentication:** Never asks for or stores API keys, tokens, or passwords. Authentication remains 100% managed by each provider's official CLI or application.
 * **Plan-Agnostic Quota Display:** Displays finite quotas where a provider exposes them; account tier and provider capability determine what can be shown.
@@ -25,11 +29,22 @@
 * **Low Quota Notifications:** Desktop alerts when quotas drop below warning or exhaustion thresholds, with automatic baseline re-arming.
 * **Windows Sleep/Resume Recovery:** Automatically coordinates recovery refreshes when waking your PC from sleep.
 * **Last-Known-Good Resilience:** Preserves valid quota data during transient refresh timeouts or communication glitches with subtle status indicators.
-* **Clear Rescan Feedback:** Settings shows provider-scan progress and a persistent completion result, including when nothing changed.
+* **Test All Providers:** Settings shows progress and retains a timestamped result when you close and reopen Settings, including when the results are unchanged.
 * **DPI-Aware Windows UI:** Declares per-monitor DPI awareness for Windows scaling support.
 * **Zero Runtime Dependencies:** Packaged as a self-contained, single-file Windows x64 executable requiring no separate .NET installation.
 
 ---
+
+## Quota overview
+
+Open **Quota overview** from the widget or tray to see how much quota is left, when each allowance resets, and when the app last confirmed it. Expand **Work session** to track observed changes while you work, or open **Settings** for setup and diagnostics.
+
+If you find AIQuotaBar useful, you can leave an optional tip to support its development. **Support AIQuotaBar** in the Overview, widget menu or tray opens the third-party [Buy Me a Coffee page](https://buymeacoffee.com/mdoots) in your browser. Tipping does not unlock features.
+
+In **Settings**, choose System, Dark or Light, configure the global show/hide shortcut or select a local CLI executable. Use the tray’s **Mute alerts** menu to pause low-quota alerts.
+
+## Using the Workspace
+
 
 ## Supported Providers
 
@@ -39,8 +54,8 @@ AIQuotaBar communicates directly with official locally installed developer tools
 | :--- | :--- | :--- |
 | **OpenAI Codex** | Supported with verified helper configuration | Official `codex --disable plugins app-server` stdio interface via `account/rateLimits/read`. The helper verifies its process-local plugins setting before querying quota. Normal Codex plugin settings remain unchanged. |
 | **Google Antigravity** | Supported | Official `agy` CLI using structured usage output (`agy -p "/usage" --output-format json`). |
-| **Claude Code** | Authentication status supported; quota currently unavailable | Official Claude Code CLI authentication status (`claude auth status --json`). Open Claude Code's own usage view for quota details; AIQuotaBar does not capture an interactive usage session. |
-| **Grok Build** | Supported | Official local Grok Build ACP stdio server (`grok --no-auto-update agent stdio`) via provider-owned `x.ai/billing` (with fallback). |
+| **Claude Code** | Optional live limits | Signed-in Claude Code plus its official status-line hook. Settings supplies the setup snippet. |
+| **SuperGrok (Grok Build CLI)** | Supported | Official local ACP billing (_x.ai/billing) and the provider-owned usage dashboard. |
 | **GitHub Copilot** | Supported | Official `GitHub.Copilot.SDK` connected to local `copilot.exe` using account quota RPC (`account.getQuota`). No model session created. |
 
 ---
@@ -62,8 +77,9 @@ AIQuotaBar is **plan-agnostic**. It does not require a paid tier itself. Where a
 ### Provider Requirements
 * **OpenAI Codex:** Requires an official installed native CLI with provider-owned authentication and an app-server that verifies `config.features.plugins=false` for the quota helper. Live validation used codex-cli 0.159.2. If that safeguard cannot be verified, AIQuotaBar pauses that selected executable for the current app session and marks retained quota as stale. Other versions are not covered by this live validation; see the [corrective investigation](docs/codex-staging-corrective-investigation.md).
 * **Google Antigravity:** Requires the official Antigravity CLI (`agy`) installed and authenticated (standalone Antigravity desktop app is not supported).
-* **Claude Code:** Requires the official Claude Code CLI installed and authenticated with an active Claude Code entitlement (Claude Desktop alone is not supported). AIQuotaBar reports official authentication status; quota details remain in Claude Code's own usage view until a supported non-interactive quota interface is available.
-* **Grok Build:** Requires the official Grok CLI (`grok`) installed and authenticated (browser-only Grok accounts are not supported). Quota windows appear only when the official local interface exposes finite values.
+* **Claude Code:** Choose **Copy Claude statusLine Setup** in Settings and merge the snippet into your Claude Code settings. The hook writes selected quota fields to AIQuotaBar’s local cache. Readings older than two hours require a fresh status-line update.
+* **Cursor and Grok Build:** AIQuotaBar supports the official Grok CLI route. A Cursor installation alone does not expose a supported quota interface.
+* **SuperGrok:** Requires the official Grok CLI (`grok`) installed and authenticated (browser-only Grok accounts are not supported). Quota windows appear only when the official local interface exposes finite values. Unpackaged builds can opt into the optional daemon route with AIQUOTABAR_GROK_USAGE_JSON=1. AIQuotaBar tries the local usage command and falls back to ACP if the daemon or its quota format is unavailable.
 * **GitHub Copilot:** Requires GitHub Copilot CLI (`copilot.exe`) installed and authenticated with an active Copilot entitlement (VS Code extension alone is not supported).
 
 > [!NOTE]

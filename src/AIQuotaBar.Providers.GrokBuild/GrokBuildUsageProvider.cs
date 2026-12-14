@@ -9,7 +9,7 @@ using AIQuotaBar.Providers.GrokBuild.Transport;
 public sealed class GrokBuildUsageProvider : IUsageProvider
 {
     public const string ProviderIdentifier = "grok-build";
-    public const string ProviderName = "Grok Build";
+    public const string ProviderName = "SuperGrok";
 
     private static readonly string[] DefaultArguments = new[] { "--no-auto-update", "agent", "stdio" };
 
@@ -30,8 +30,11 @@ public sealed class GrokBuildUsageProvider : IUsageProvider
     };
 
     private readonly IGrokProcessRunner _processRunner;
+    private readonly IGrokUsageJsonCommandRunner _usageJsonCommandRunner;
     private readonly Func<string?> _executableLocator;
     private readonly TimeSpan _defaultTimeout;
+    private readonly bool _usageJsonCommandEnabled;
+    private int _usageJsonCommandUnsupported;
 
     public string Id => ProviderIdentifier;
     public string DisplayName => ProviderName;
@@ -39,11 +42,15 @@ public sealed class GrokBuildUsageProvider : IUsageProvider
     public GrokBuildUsageProvider(
         IGrokProcessRunner? processRunner = null,
         Func<string?>? executableLocator = null,
-        TimeSpan? defaultTimeout = null)
+        TimeSpan? defaultTimeout = null,
+        IGrokUsageJsonCommandRunner? usageJsonCommandRunner = null,
+        bool usageJsonCommandEnabled = false)
     {
         _processRunner = processRunner ?? new StandardGrokProcessRunner();
+        _usageJsonCommandRunner = usageJsonCommandRunner ?? new StandardGrokUsageJsonCommandRunner();
         _executableLocator = executableLocator ?? (() => GrokBuildProcessLocator.LocateExecutable());
         _defaultTimeout = defaultTimeout ?? TimeSpan.FromSeconds(6);
+        _usageJsonCommandEnabled = usageJsonCommandEnabled;
     }
 
     public async Task<ProviderSnapshot> GetUsageAsync(CancellationToken cancellationToken = default)
@@ -71,6 +78,33 @@ public sealed class GrokBuildUsageProvider : IUsageProvider
 
         try
         {
+            if (_usageJsonCommandEnabled && Volatile.Read(ref _usageJsonCommandUnsupported) == 0)
+            {
+                try
+                {
+                    var json = await _usageJsonCommandRunner.RunAsync(
+                        executablePath,
+                        new[] { "usage", "--json" },
+                        TimeSpan.FromSeconds(2),
+                        cancellationToken).ConfigureAwait(false);
+                    var jsonSnapshot = GrokUsageNormalizer.NormalizeUsageJson(json);
+                    if (jsonSnapshot.Status == ProviderStatus.Available && jsonSnapshot.Windows.Count > 0)
+                    {
+                        return jsonSnapshot;
+                    }
+
+                    Interlocked.Exchange(ref _usageJsonCommandUnsupported, 1);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    Interlocked.Exchange(ref _usageJsonCommandUnsupported, 1);
+                }
+            }
+
             await _processRunner.RunAsync(
                 executablePath,
                 DefaultArguments,

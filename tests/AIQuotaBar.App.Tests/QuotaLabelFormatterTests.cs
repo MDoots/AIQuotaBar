@@ -39,6 +39,28 @@ public class QuotaLabelFormatterTests
     }
 
     [Theory]
+    [InlineData("Claude · 5-Hour", WidgetLayoutMode.Full, "Claude · 5-Hour")]
+    [InlineData("Claude · 5-Hour", WidgetLayoutMode.Compact, "Claude · 5h")]
+    [InlineData("Claude · 5-Hour", WidgetLayoutMode.Minimal, "Claude · 5h")]
+    [InlineData("Claude · 5-Hour", WidgetLayoutMode.Micro, "C · 5h")]
+    [InlineData("Claude · Weekly", WidgetLayoutMode.Full, "Claude · Weekly")]
+    [InlineData("Claude · Weekly", WidgetLayoutMode.Compact, "Claude · Week")]
+    [InlineData("Claude · Weekly", WidgetLayoutMode.Minimal, "Claude · Week")]
+    [InlineData("Claude · Weekly", WidgetLayoutMode.Micro, "C · W")]
+    public void Format_AntigravityClaudeOnlyLabels(string input, WidgetLayoutMode mode, string expected)
+    {
+        Assert.Equal(expected, QuotaLabelFormatter.Format(input, mode, "antigravity"));
+    }
+
+    [Fact]
+    public void GetCandidateLabels_AntigravityClaudeOnlyWeekly_UsesCurrentLabel()
+    {
+        Assert.Equal(
+            new[] { "Claude · Weekly", "Claude · Week", "Claude · W", "C · W" },
+            QuotaLabelFormatter.GetCandidateLabels("Claude · Weekly", "antigravity", "claude_and_gpt_3p-weekly"));
+    }
+
+    [Theory]
     [InlineData("5-Hour Window", WidgetLayoutMode.Full, "codex", "primary", "5-Hour Window")]
     [InlineData("5-Hour Window", WidgetLayoutMode.Compact, "codex", "primary", "5-Hour")]
     [InlineData("5-Hour Window", WidgetLayoutMode.Minimal, "codex", "primary", "5h")]

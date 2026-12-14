@@ -5,17 +5,23 @@ using System.Windows.Input;
 using AIQuotaBar.App.Providers;
 using AIQuotaBar.Core.Models;
 
+public enum SetupStatusTone { Neutral, Information, Success, Warning, Error }
+
 public sealed class ProviderSetupItemViewModel : ViewModelBase
 {
     private readonly Action<Uri> _urlLauncher;
     private string _statusLabel = "Checking";
-    private string _statusBrush = "#71717A";
+    private SetupStatusTone _statusTone;
     private string _detailText = "Checking local installation...";
+    private string _lastPollText = "Not polled yet";
+    private bool _hasCustomExecutablePath;
 
     public string ProviderId { get; }
     public string DisplayName { get; }
     public string ShortDisplayName { get; }
     public Uri SetupUri { get; }
+    private readonly Func<Task>? _refreshAction;
+    private readonly Action<string>? _clearPathAction;
 
     public string StatusLabel
     {
@@ -23,10 +29,10 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         private set => SetProperty(ref _statusLabel, value);
     }
 
-    public string StatusBrush
+    public SetupStatusTone StatusTone
     {
-        get => _statusBrush;
-        private set => SetProperty(ref _statusBrush, value);
+        get => _statusTone;
+        private set => SetProperty(ref _statusTone, value);
     }
 
     public string DetailText
@@ -35,11 +41,39 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         private set => SetProperty(ref _detailText, value);
     }
 
+    public string LastPollText
+    {
+        get => _lastPollText;
+        private set => SetProperty(ref _lastPollText, value);
+    }
+
+    public bool HasCustomExecutablePath
+    {
+        get => _hasCustomExecutablePath;
+        private set
+        {
+            if (SetProperty(ref _hasCustomExecutablePath, value)) OnPropertyChanged(nameof(ExecutablePathLabel));
+        }
+    }
+
+    public string ExecutablePathLabel => HasCustomExecutablePath ? "Custom CLI path configured" : "Using detected CLI";
+
     public ICommand OpenGuideCommand { get; }
+    public ICommand RefreshCommand { get; }
+    public ICommand ClearCliPathCommand { get; }
+
+    public void SetCustomExecutablePath(bool configured)
+    {
+        HasCustomExecutablePath = configured;
+        CommandManager.InvalidateRequerySuggested();
+    }
 
     public ProviderSetupItemViewModel(
         ProviderDescriptor descriptor,
-        Action<Uri>? urlLauncher = null)
+      Action<Uri>? urlLauncher = null,
+      Func<Task>? refreshAction = null,
+      Action<string>? clearPathAction = null,
+      bool hasCustomExecutablePath = false)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
 
@@ -48,7 +82,12 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         ShortDisplayName = descriptor.ShortDisplayName;
         SetupUri = descriptor.SetupUri;
         _urlLauncher = urlLauncher ?? DefaultLaunchUrl;
+        _refreshAction = refreshAction;
+        _clearPathAction = clearPathAction;
+        HasCustomExecutablePath = hasCustomExecutablePath;
         OpenGuideCommand = new RelayCommand(SafeLaunchGuide);
+        RefreshCommand = new RelayCommand(async () => { if (_refreshAction != null) await _refreshAction(); });
+        ClearCliPathCommand = new RelayCommand(() => _clearPathAction?.Invoke(ProviderId), () => HasCustomExecutablePath);
     }
 
     private void SafeLaunchGuide()
@@ -65,18 +104,19 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
 
     public void UpdateStatus(ProviderDiscoveryStatus discoveryStatus, ProviderSectionViewModel? section, string? safeDiscoveryMessage = null)
     {
+        LastPollText = section?.LastPollText ?? "Not polled yet";
         if (discoveryStatus is ProviderDiscoveryStatus.Checking or ProviderDiscoveryStatus.Unknown)
         {
             StatusLabel = "Checking";
-            StatusBrush = "#71717A";
+            StatusTone = SetupStatusTone.Neutral;
             DetailText = "Checking local installation...";
             return;
         }
 
         if (discoveryStatus == ProviderDiscoveryStatus.NotDetected)
         {
-            StatusLabel = "Not detected";
-            StatusBrush = "#71717A";
+            StatusLabel = "Not installed";
+            StatusTone = SetupStatusTone.Neutral;
             DetailText = ProviderId.ToLowerInvariant() switch
             {
                 "codex" => "AIQuotaBar requires the Codex CLI. Install it, then rescan.",
@@ -92,7 +132,7 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         if (discoveryStatus == ProviderDiscoveryStatus.Error)
         {
             StatusLabel = "Needs attention";
-            StatusBrush = "#EF4444";
+            StatusTone = SetupStatusTone.Error;
             DetailText = !string.IsNullOrWhiteSpace(safeDiscoveryMessage)
                 ? safeDiscoveryMessage
                 : (!string.IsNullOrWhiteSpace(section?.StatusMessage)
@@ -105,15 +145,15 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         if (section == null || (section.LastRefreshedAt == null && (section.IsLoading || (section.Status == ProviderStatus.Available && !section.HasWindows && !section.HasStatusMessage))))
         {
             StatusLabel = "Detected";
-            StatusBrush = "#38BDF8";
+            StatusTone = SetupStatusTone.Information;
             DetailText = "Checking quota access...";
             return;
         }
 
         if (section.Status == ProviderStatus.Unauthenticated)
         {
-            StatusLabel = "Sign-in required";
-            StatusBrush = "#F59E0B";
+            StatusLabel = "CLI found · Sign in required";
+            StatusTone = SetupStatusTone.Warning;
             DetailText = ProviderId.ToLowerInvariant() switch
             {
                 "codex" => "Sign in via the Codex CLI, then rescan.",
@@ -126,18 +166,33 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
             return;
         }
 
+        if (section.IsAuthOnly)
+        {
+            StatusLabel = "Signed in · Auth only";
+            StatusTone = SetupStatusTone.Information;
+            DetailText = "Connect Claude Code live quota via Status Line in Settings.";
+            return;
+        }
+        if (section.Status == ProviderStatus.Available && section.LastSnapshot is { } snapshot &&
+            !snapshot.Windows.Any(AIQuotaBar.Core.Analytics.QuotaReading.HasKnownQuota))
+        {
+            StatusLabel = "Connected · No finite quota";
+            StatusTone = SetupStatusTone.Information;
+            DetailText = "The provider reported no finite allowance.";
+            return;
+        }
         if (section.Status == ProviderStatus.Available && section.HasWindows)
         {
             StatusLabel = "Connected";
-            StatusBrush = "#10B981";
-            DetailText = "Detected locally";
+            StatusTone = SetupStatusTone.Success;
+            DetailText = section.LastRefreshLatencyMilliseconds is { } latency ? $"Live quota in {latency} ms" : "Live quota";
             return;
         }
 
         if (section.Status is ProviderStatus.Error or ProviderStatus.Timeout or ProviderStatus.Unavailable)
         {
             StatusLabel = "Needs attention";
-            StatusBrush = "#EF4444";
+            StatusTone = SetupStatusTone.Error;
             DetailText = !string.IsNullOrWhiteSpace(section.StatusMessage)
                 ? section.StatusMessage
                 : "Provider query failed.";
@@ -145,7 +200,7 @@ public sealed class ProviderSetupItemViewModel : ViewModelBase
         }
 
         StatusLabel = "Detected";
-        StatusBrush = "#38BDF8";
+        StatusTone = SetupStatusTone.Information;
         DetailText = "Checking quota access...";
     }
 

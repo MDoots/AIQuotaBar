@@ -5,6 +5,36 @@ using Xunit;
 
 public class StandardCodexProcessRunnerTests
 {
+    [Theory]
+    [InlineData(".cmd")]
+    [InlineData(".bat")]
+    [InlineData(".ps1")]
+    public async Task RunAsync_CustomScriptPathWithSpaces_UsesBoundedLocalLaunch(string extension)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "AIQuotaBar CLI fixture " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var script = Path.Combine(directory, "provider wrapper" + extension);
+        try
+        {
+            File.WriteAllText(script, extension == ".ps1"
+                ? "param([string]$flag) Write-Output $flag"
+                : "@echo off\r\necho %~1\r\n");
+            var runner = new StandardCodexProcessRunner(() => true);
+            string? output = null;
+
+            await runner.RunAsync(script, "fixed-fixture-argument", async (session, token) =>
+            {
+                output = await session.ReadLineAsync(token);
+            }, TimeSpan.FromSeconds(5));
+
+            Assert.Equal("fixed-fixture-argument", output);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task RunAsync_ExecutesSessionAndClosesCleanly()
     {

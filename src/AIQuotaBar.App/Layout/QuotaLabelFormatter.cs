@@ -126,6 +126,28 @@ public static class QuotaLabelFormatter
                 list.Add($"G · {AbbreviateSuffix(suffix, micro: true)}");
             }
         }
+        else if (prefix.Contains("Claude", StringComparison.OrdinalIgnoreCase) && !prefix.Contains("GPT", StringComparison.OrdinalIgnoreCase))
+        {
+            if (suffix.Contains("5-Hour", StringComparison.OrdinalIgnoreCase) || suffix.Contains("5 Hour", StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add("Claude · 5-Hour");
+                list.Add("Claude · 5h");
+                list.Add("C · 5h");
+            }
+            else if (suffix.Contains("Weekly", StringComparison.OrdinalIgnoreCase) || suffix.Contains("Week", StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add("Claude · Weekly");
+                list.Add("Claude · Week");
+                list.Add("Claude · W");
+                list.Add("C · W");
+            }
+            else
+            {
+                list.Add($"{prefix} · {suffix}");
+                list.Add($"{prefix} · {AbbreviateSuffix(suffix, compact: true)}");
+                list.Add($"C · {AbbreviateSuffix(suffix, micro: true)}");
+            }
+        }
         else if (prefix.Contains("Claude", StringComparison.OrdinalIgnoreCase) && prefix.Contains("GPT", StringComparison.OrdinalIgnoreCase))
         {
             if (suffix.Contains("5-Hour", StringComparison.OrdinalIgnoreCase) || suffix.Contains("5 Hour", StringComparison.OrdinalIgnoreCase))

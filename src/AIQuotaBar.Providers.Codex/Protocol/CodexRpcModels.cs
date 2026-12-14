@@ -89,6 +89,11 @@ public sealed class CodexInitializeResult
 
 public sealed class CodexRateLimitsResult
 {
+    [JsonPropertyName("rateLimitResetCredits")]
+    public CodexResetCreditsResult? RateLimitResetCredits { get; set; }
+
+    [JsonPropertyName("credits")]
+    public CodexCreditsInfo? Credits { get; set; }
     [JsonPropertyName("rateLimits")]
     public CodexRateLimitSnapshot? RateLimits { get; set; }
 
@@ -96,8 +101,57 @@ public sealed class CodexRateLimitsResult
     public Dictionary<string, CodexRateLimitSnapshot>? RateLimitsByLimitId { get; set; }
 }
 
+public sealed class CodexResetCreditsResult
+{
+    [JsonPropertyName("availableCount")]
+    public int? AvailableCount { get; set; }
+
+    [JsonPropertyName("credits")]
+    public List<CodexResetCreditInfo>? Credits { get; set; }
+}
+
+public sealed class CodexResetCreditInfo
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("resetType")]
+    public string? ResetType { get; set; }
+
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("grantedAt")]
+    public long? GrantedAt { get; set; }
+
+    [JsonPropertyName("expiresAt")]
+    public long? ExpiresAt { get; set; }
+
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+
+    [JsonPropertyName("description")]
+    public string? Description { get; set; }
+}
+
+public sealed class CodexCreditsInfo
+{
+    [JsonPropertyName("hasCredits")]
+    public bool? HasCredits { get; set; }
+
+    [JsonPropertyName("unlimited")]
+    public bool? Unlimited { get; set; }
+
+    [JsonPropertyName("balance")]
+    public JsonElement? Balance { get; set; }
+}
 public sealed class CodexRateLimitSnapshot
 {
+    [JsonPropertyName("rateLimitResetCredits")]
+    public CodexResetCreditsResult? RateLimitResetCredits { get; set; }
+
+    [JsonPropertyName("credits")]
+    public CodexCreditsInfo? Credits { get; set; }
     [JsonPropertyName("limitId")]
     public string? LimitId { get; set; }
 

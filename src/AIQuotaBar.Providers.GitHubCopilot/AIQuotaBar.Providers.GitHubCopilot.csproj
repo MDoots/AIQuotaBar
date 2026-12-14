@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <Compile Include="..\AIQuotaBar.ProviderCommon\LocalExecutableLauncher.cs" Link="Transport\LocalExecutableLauncher.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AIQuotaBar.Core\AIQuotaBar.Core.csproj" />
   </ItemGroup>
 

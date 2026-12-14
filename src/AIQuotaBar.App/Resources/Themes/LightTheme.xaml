@@ -1,0 +1,45 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceCardBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="SurfaceHoverStrongBrush" Color="#E0E7EF" />
+    <SolidColorBrush x:Key="SurfaceHoverPressedBrush" Color="#DCE3EB" />
+    <SolidColorBrush x:Key="SurfaceTrackBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="SurfaceWindowBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceSubCardBrush" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="ProgressTrackBrush" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="BorderFocusBrush" Color="#066394" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#27272A" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#52525B" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#5B5B64" />
+    <SolidColorBrush x:Key="TextDisabledBrush" Color="#55555D" />
+    <SolidColorBrush x:Key="TextStrongBrush" Color="#18181B" />
+    <SolidColorBrush x:Key="TextBrightBrush" Color="#27272A" />
+    <SolidColorBrush x:Key="TextSubtleBrush" Color="#3F3F46" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#0369A1" />
+    <SolidColorBrush x:Key="StatusSuccessBrush" Color="#056344" />
+    <SolidColorBrush x:Key="StatusWarningBrush" Color="#914207" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#914207" />
+    <SolidColorBrush x:Key="HealthNeutralTextBrush" Color="#52525B" />
+    <SolidColorBrush x:Key="HealthHealthyTextBrush" Color="#056344" />
+    <SolidColorBrush x:Key="HealthWarningTextBrush" Color="#92400E" />
+    <SolidColorBrush x:Key="HealthCriticalTextBrush" Color="#B91C1C" />
+    <SolidColorBrush x:Key="HealthNeutralFillBrush" Color="#52525B" />
+    <SolidColorBrush x:Key="HealthHealthyFillBrush" Color="#059669" />
+    <SolidColorBrush x:Key="HealthWarningFillBrush" Color="#D97706" />
+    <SolidColorBrush x:Key="HealthCriticalFillBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="ProviderCodexBrush" Color="#056344" />
+    <SolidColorBrush x:Key="ProviderAntigravityBrush" Color="#066394" />
+    <SolidColorBrush x:Key="ProviderClaudeCodeBrush" Color="#9E370B" />
+    <SolidColorBrush x:Key="ProviderGrokBuildBrush" Color="#475569" />
+    <SolidColorBrush x:Key="ProviderGitHubCopilotBrush" Color="#7131DB" />
+    <SolidColorBrush x:Key="SupportFillBrush" Color="#FFD487" />
+    <SolidColorBrush x:Key="SupportHoverBrush" Color="#FFE2A9" />
+    <SolidColorBrush x:Key="SupportTextBrush" Color="#004455" />
+    <SolidColorBrush x:Key="SupportBorderBrush" Color="#9A5A10" />
+</ResourceDictionary>

@@ -40,7 +40,7 @@
         },
         {
           "name": "Claude and GPT models",
-          "description": "Models within this group: Claude Opus, Claude Sonnet, GPT-OSS",
+          "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
           "buckets": [
             {
               "id": "3p-5h",

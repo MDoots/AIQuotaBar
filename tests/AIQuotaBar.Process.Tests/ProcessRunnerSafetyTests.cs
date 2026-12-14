@@ -62,18 +62,21 @@ public sealed class ProcessRunnerSafetyTests
             UseShellExecute = false,
             CreateNoWindow = true
         })!;
-        var pidFile = Path.Combine(Path.GetTempPath(), $"aiquotabar-child-{Guid.NewGuid():N}.txt");
+        int pid = 0;
         try
         {
-            await Assert.ThrowsAsync<TimeoutException>(() => new StandardCodexProcessRunner().RunAsync(Fixture, $"spawn-child \"{pidFile}\"", (_, _) => Task.Delay(Timeout.InfiniteTimeSpan), TimeSpan.FromSeconds(1)));
-            var pid = int.Parse(await WaitForFileAsync(pidFile));
-            await Task.Delay(100);
+            await Assert.ThrowsAsync<TimeoutException>(() => new StandardCodexProcessRunner().RunAsync(Fixture,
+                "spawn-child", async (session, token) =>
+                {
+                    pid = int.Parse((await session.ReadLineAsync(token))!);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }, TimeSpan.FromSeconds(4)));
+            Assert.True(pid > 0);
             Assert.False(IsRunning(pid));
             Assert.False(unrelated.HasExited);
         }
         finally
         {
-            TryDelete(pidFile);
             if (!unrelated.HasExited) unrelated.Kill(entireProcessTree: true);
             await unrelated.WaitForExitAsync();
         }
@@ -103,21 +106,10 @@ public sealed class ProcessRunnerSafetyTests
         Assert.Contains("unavailable", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task<string> WaitForFileAsync(string path)
-    {
-        for (var i = 0; i < 50; i++)
-        {
-            if (File.Exists(path)) return await File.ReadAllTextAsync(path);
-            await Task.Delay(20);
-        }
-        throw new Xunit.Sdk.XunitException("Fixture child did not publish its PID.");
-    }
-
     private static bool IsRunning(int pid)
     {
         try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited; }
         catch (ArgumentException) { return false; }
     }
 
-    private static void TryDelete(string path) { try { File.Delete(path); } catch { } }
 }

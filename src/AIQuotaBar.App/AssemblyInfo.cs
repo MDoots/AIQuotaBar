@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("AIQuotaBar.App.Tests")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located
@@ -8,3 +11,7 @@ using System.Windows;
                                                 //(used if a resource is not found in the page,
                                                 // app, or any theme specific resource dictionaries)
 )]
+
+#if AIQUOTABAR_STORE
+[assembly: System.Reflection.AssemblyMetadata("AIQuotaBarStoreOnlyBuild", "true")]
+#endif

@@ -25,6 +25,14 @@ public sealed class ProviderDiscoveryService : IProviderDiscoveryService
 
             try
             {
+                if (descriptor.GetExecutableOverrideError?.Invoke() is { } overrideError)
+                {
+                    return new ProviderDiscoveryResult(
+                        ProviderId: descriptor.Id,
+                        Status: ProviderDiscoveryStatus.Error,
+                        SafeMessage: overrideError);
+                }
+
                 var path = descriptor.LocateExecutable();
                 if (!string.IsNullOrWhiteSpace(path))
                 {

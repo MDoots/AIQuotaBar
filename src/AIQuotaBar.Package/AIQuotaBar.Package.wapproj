@@ -29,6 +29,7 @@
     <TargetPlatformVersion>10.0.22621.0</TargetPlatformVersion>
     <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <DefaultLanguage>en-US</DefaultLanguage>
+    <AppxBundlePlatforms Condition="'$(AppxBundlePlatforms)' == ''">x64</AppxBundlePlatforms>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <NoWarn>$(NoWarn);NU1701</NoWarn>
     <EntryPointProjectUniqueName>..\AIQuotaBar.App\AIQuotaBar.App.csproj</EntryPointProjectUniqueName>
@@ -53,4 +54,7 @@
   </PropertyGroup>
   <Import Project="$(WapProjTargetsPath)\Microsoft.DesktopBridge.props" Condition="'$(WapProjTargetsPath)' != '' and Exists('$(WapProjTargetsPath)\Microsoft.DesktopBridge.props')" />
   <Import Project="$(WapProjTargetsPath)\Microsoft.DesktopBridge.targets" Condition="'$(WapProjTargetsPath)' != '' and Exists('$(WapProjTargetsPath)\Microsoft.DesktopBridge.targets')" />
+  <!-- Desktop Bridge tasks run on full-framework MSBuild. Delegate the WAP build
+       when the containing solution is driven by the .NET SDK. -->
+  <Import Project="DotNetPackaging.targets" Condition="'$(MSBuildRuntimeType)' == 'Core'" />
 </Project>

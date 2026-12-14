@@ -18,6 +18,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     private readonly IProviderDiscoveryService _discoveryService;
     private CancellationTokenSource? _discoveryCts;
     private int _discoveryScanGeneration;
+    private readonly Dictionary<string, int> _individualScans = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     private bool _isAlwaysOnTop = true;
@@ -28,6 +29,54 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     private WidgetLayoutMode _layoutMode = WidgetLayoutMode.Full;
     private string _lastUpdatedText = "Not updated yet";
     private AppSettings? _appSettings;
+
+    public Action<string?>? OpenWorkspaceRequested { get; set; }
+    public Action<string>? HideProviderRequested { get; set; }
+    public ICommand OpenWorkspaceCommand { get; }
+    internal Action? StartLiveSessionRequested { get; set; }
+    private bool _liveSessionActive;
+    internal bool LiveSessionActive
+    {
+        get => _liveSessionActive;
+        set { if (SetProperty(ref _liveSessionActive, value)) OnPropertyChanged(nameof(SessionMenuLabel)); }
+    }
+    public string SessionMenuLabel => LiveSessionActive ? "Reset Session" : "Start Session";
+    public ICommand StartLiveSessionCommand { get; }
+    public double WidgetScale => _appSettings?.WidgetTextScale switch
+    {
+        WidgetTextScale.Compact => 0.92,
+        WidgetTextScale.Large => 1.12,
+        _ => 1
+    };
+    internal void RefreshWidgetScale()
+    {
+        LayoutMode = ResponsiveLayoutHelper.GetLayoutMode(WidgetWidth / WidgetScale);
+        OnPropertyChanged(nameof(WidgetScale));
+    }
+
+    public ICommand TogglePinCommand { get; }
+    public bool ShowPin => LayoutMode == WidgetLayoutMode.Full;
+    public bool IsPro { get; private set; }
+    public double IdleOpacity => IsPro ? _appSettings?.UnfocusedWidgetOpacity ?? 1 : 1;
+    public System.Windows.Media.Brush OverallHealthBrush =>
+        Health.QuotaHealthHelper.GetBrush(OverallHealthLevel);
+    public Health.QuotaHealthLevel OverallHealthLevel => Tray.TrayHealthCalculator.Calculate(Providers).HealthLevel;
+
+    public void ApplyPowerSettings(bool pro)
+    {
+        IsPro = pro;
+        OnPropertyChanged(nameof(IsPro));
+        for (int i = 0; i < Providers.Count; i++)
+            _providerTimers[i].Interval = IntervalFor(Providers[i].RefreshInterval, pro ? _appSettings?.RefreshCadencePreset : null);
+        OnPropertyChanged(nameof(IdleOpacity));
+    }
+
+    internal static TimeSpan IntervalFor(TimeSpan interval, RefreshCadencePreset? preset) => preset switch
+    {
+        RefreshCadencePreset.Fast => TimeSpan.FromSeconds(Math.Max(30, interval.TotalSeconds / 2)),
+        RefreshCadencePreset.LowPower => interval * 2,
+        _ => interval
+    };
 
     public Action<bool>? AlwaysOnTopChanged { get; set; }
     public Action<bool>? CompactModeChanged { get; set; }
@@ -44,6 +93,13 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     public event Action? QuotaStateUpdated;
     public event Action? VisibilityStateUpdated;
     public event Action? ProviderDiscoveryUpdated;
+    internal (bool Running, string Message)? ProviderCheck { get; private set; }
+    internal event Action<bool, string>? ProviderCheckChanged;
+    internal void ReportProviderCheck(bool running, string message)
+    {
+        ProviderCheck = (running, message);
+        ProviderCheckChanged?.Invoke(running, message);
+    }
     public event Action? DockCollapseStateChanged;
     public event Action? InitialStartupSettled;
 
@@ -93,6 +149,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _dockMode, value))
             {
                 OnPropertyChanged(nameof(IsFloatingMode));
+                OnPropertyChanged(nameof(ShowGlance));
                 OnPropertyChanged(nameof(IsDockedMode));
                 OnPropertyChanged(nameof(IsDockedTop));
                 OnPropertyChanged(nameof(IsDockedBottom));
@@ -186,7 +243,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             var clamped = ResponsiveLayoutHelper.ClampWidth(value);
             if (SetProperty(ref _widgetWidth, clamped))
             {
-                LayoutMode = ResponsiveLayoutHelper.GetLayoutMode(clamped);
+                LayoutMode = ResponsiveLayoutHelper.GetLayoutMode(clamped / WidgetScale);
                 WidgetWidthChanged?.Invoke(clamped);
             }
         }
@@ -200,11 +257,13 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _layoutMode, value))
             {
                 OnPropertyChanged(nameof(ShowFooter));
+                OnPropertyChanged(nameof(ShowGlance));
                 OnPropertyChanged(nameof(AppTitleText));
                 OnPropertyChanged(nameof(ShowAppTitle));
                 OnPropertyChanged(nameof(ShowModeToggle));
                 OnPropertyChanged(nameof(ShowSettingsButton));
                 OnPropertyChanged(nameof(ShowOverflowMenu));
+                OnPropertyChanged(nameof(ShowPin));
                 OnPropertyChanged(nameof(MainCardMargin));
                 foreach (var provider in Providers)
                 {
@@ -221,6 +280,13 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     public bool ShowOverflowMenu => !ShowSettingsButton;
     public Thickness MainCardMargin => LayoutMode == WidgetLayoutMode.Micro ? new Thickness(6, 6, 6, 6) : new Thickness(10, 8, 10, 8);
 
+    private string _glance = "";
+    public string Glance
+    {
+        get => _glance;
+        internal set { if (SetProperty(ref _glance, value)) OnPropertyChanged(nameof(ShowGlance)); }
+    }
+    public bool ShowGlance => ShowFooter && IsFloatingMode && Glance.Length != 0;
     public bool ShowFooter => !IsCompactMode && LayoutMode != WidgetLayoutMode.Micro;
 
     public bool IsAlwaysOnTop
@@ -245,6 +311,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(ModeToggleText));
                 OnPropertyChanged(nameof(ModeToggleTooltip));
                 OnPropertyChanged(nameof(ShowFooter));
+                OnPropertyChanged(nameof(ShowGlance));
                 foreach (var provider in Providers)
                 {
                     provider.IsCompactMode = value;
@@ -274,12 +341,18 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     public WidgetViewModel(
         IReadOnlyList<ProviderDescriptor>? descriptors = null,
         IProviderDiscoveryService? discoveryService = null,
-        IEnumerable<ProviderSectionViewModel>? providerSections = null)
+        IEnumerable<ProviderSectionViewModel>? providerSections = null,
+        AppSettings? appSettings = null)
     {
-        _descriptors = descriptors ?? (providerSections == null ? ProviderCatalog.All : Array.Empty<ProviderDescriptor>());
+        _descriptors = descriptors ?? (providerSections == null
+            ? appSettings == null ? ProviderCatalog.All : ProviderCatalog.ForSettings(appSettings)
+            : Array.Empty<ProviderDescriptor>());
         _discoveryService = discoveryService ?? new ProviderDiscoveryService();
         _isDiscoveringProviders = false;
 
+        TogglePinCommand = new RelayCommand(() => IsAlwaysOnTop = !IsAlwaysOnTop);
+        StartLiveSessionCommand = new RelayCommand(() => { if (IsPro) StartLiveSessionRequested?.Invoke(); }, () => IsPro);
+        OpenWorkspaceCommand = new RelayCommand(() => OpenWorkspaceRequested?.Invoke(null));
         ToggleModeCommand = new RelayCommand(() => IsCompactMode = !IsCompactMode);
         RefreshCommand = new RelayCommand(async () => await RefreshAllAsync(), () => CanRefresh);
         OpenSettingsCommand = new RelayCommand(() => OpenSettingsRequested?.Invoke());
@@ -300,7 +373,8 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
                     descriptor.RefreshInterval,
                     descriptor.ShortDisplayName,
                     descriptor.AccentColor,
-                    ProviderDiscoveryStatus.Unknown));
+                    ProviderDiscoveryStatus.Unknown,
+                    descriptor.GetExecutableOverrideError));
             }
         }
 
@@ -318,7 +392,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             };
             timer.Tick += async (s, e) =>
             {
-                if (!_disposed && !provider.IsLoading &&
+                if (!_disposed && provider.IsVisibleByPreference && !provider.IsLoading &&
                     provider.DiscoveryStatus != ProviderDiscoveryStatus.NotDetected &&
                     provider.DiscoveryStatus != ProviderDiscoveryStatus.Checking &&
                     provider.DiscoveryStatus != ProviderDiscoveryStatus.Unknown)
@@ -330,7 +404,8 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             _providerTimers.Add(timer);
         }
 
-        UpdateVisibility(_appSettings);
+        UpdateVisibility(appSettings);
+        RefreshWidgetScale();
 
         // Local countdown display refresh every 30 seconds (no process spawn)
         _countdownTimer = new DispatcherTimer
@@ -338,6 +413,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             Interval = TimeSpan.FromSeconds(30)
         };
         _countdownTimer.Tick += OnCountdownTimerTick;
+        _resetTimer.Tick += OnResetTimer;
     }
 
     public WidgetViewModel(IEnumerable<ProviderSectionViewModel>? providerSections)
@@ -351,6 +427,53 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     }
 
     private int _batchRefreshCount;
+    private readonly DispatcherTimer _resetTimer = new();
+    private readonly Dictionary<(string Provider, string Window), DateTimeOffset> _fired = [];
+    private bool _started;
+
+    internal DateTimeOffset? ScheduleResets(DateTimeOffset now, bool refreshDue)
+    {
+        DateTimeOffset? next = null;
+        var current = new HashSet<(string, string)>();
+        foreach (var p in Providers.Where(p => p.IsVisibleByPreference && p.IsProviderDetected && !p.IsQuotaStale))
+        {
+            bool refresh = false;
+            foreach (var w in p.VisibleWindows)
+            {
+                var key = (p.ProviderId, w.Id);
+                if (w.ResetsAt is not { } reset || reset > DateTimeOffset.MaxValue.AddSeconds(-8)) continue;
+                current.Add(key);
+                if (_fired.TryGetValue(key, out var fired) && fired == reset) continue;
+                var due = reset.AddSeconds(8);
+                if (refreshDue && due <= now && !p.IsLoading)
+                {
+                    _fired[key] = reset;
+                    refresh = true;
+                }
+                else if (next == null || due < next) next = due;
+            }
+            if (refresh) _ = p.RefreshAsync();
+        }
+        // Keep the watermark across a hide/show or transient failure at the same reset.
+        foreach (var key in _fired.Keys.Where(k => !current.Contains(k) &&
+                     Providers.All(p => p.ProviderId != k.Provider || p.AllWindows.All(w => w.Id != k.Window))).ToArray())
+            _fired.Remove(key);
+        return next;
+    }
+
+    private void ArmResetTimer(bool refreshDue = false)
+    {
+        if (!_started || _disposed) return;
+        _resetTimer.Stop();
+        var now = DateTimeOffset.UtcNow;
+        if (ScheduleResets(now, refreshDue) is { } due)
+        {
+            _resetTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp((due - now).TotalMilliseconds, 500, int.MaxValue));
+            _resetTimer.Start();
+        }
+    }
+
+    private void OnResetTimer(object? sender, EventArgs e) => ArmResetTimer(true);
 
     private void OnProviderSnapshotApplied()
     {
@@ -359,7 +482,10 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        ArmResetTimer();
         UpdateLastUpdated();
+        OnPropertyChanged(nameof(OverallHealthLevel));
+        OnPropertyChanged(nameof(OverallHealthBrush));
         if (_batchRefreshCount == 0)
         {
             QuotaStateUpdated?.Invoke();
@@ -368,6 +494,14 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
 
     private void OnProviderPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        OnPropertyChanged(nameof(OverallHealthLevel));
+        OnPropertyChanged(nameof(OverallHealthBrush));
+        if (e.PropertyName == nameof(ProviderSectionViewModel.IsLoading))
+        {
+            OnPropertyChanged(nameof(IsLoading));
+            OnPropertyChanged(nameof(CanRefresh));
+            CommandManager.InvalidateRequerySuggested();
+        }
         if (e.PropertyName is nameof(ProviderSectionViewModel.ShouldDisplayInWidget)
             or nameof(ProviderSectionViewModel.HasVisibleWindows)
             or nameof(ProviderSectionViewModel.IsLoading)
@@ -390,10 +524,14 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
 
         foreach (var provider in Providers)
         {
+            var wasVisible = provider.IsVisibleByPreference;
             provider.ApplyVisibilityFilter(_appSettings);
+            if (!wasVisible && provider.IsVisibleByPreference && provider.IsProviderDetected)
+                _ = provider.RefreshAsync();
         }
 
         UpdateVisibleProvidersCollection();
+        ArmResetTimer();
         VisibilityStateUpdated?.Invoke();
     }
 
@@ -402,7 +540,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
         void Update()
         {
             VisibleProviders.Clear();
-            foreach (var provider in Providers)
+            foreach (var provider in Providers.OrderBy(p => _appSettings?.OrderOf(p.ProviderId)))
             {
                 if (provider.ShouldDisplayInWidget)
                 {
@@ -410,6 +548,8 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
                 }
             }
 
+            OnPropertyChanged(nameof(OverallHealthBrush));
+            OnPropertyChanged(nameof(OverallHealthLevel));
             OnPropertyChanged(nameof(ShowEmptyState));
             OnPropertyChanged(nameof(ShowZeroProvidersDetected));
             OnPropertyChanged(nameof(ShowCheckingProviders));
@@ -440,6 +580,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
             timer.Start();
         }
 
+        _started = true;
         _countdownTimer.Start();
 
         if (_descriptors.Count > 0)
@@ -472,7 +613,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
         _ = DiscoverProvidersAsync(isStartup);
     }
 
-    public async Task DiscoverProvidersAsync(bool isStartup = false, CancellationToken cancellationToken = default)
+    public async Task DiscoverProvidersAsync(bool isStartup = false, CancellationToken cancellationToken = default, bool testAll = false)
     {
         if (_disposed || _descriptors.Count == 0)
         {
@@ -484,6 +625,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _discoveryCts = cts;
         var currentGeneration = Interlocked.Increment(ref _discoveryScanGeneration);
+        var individualAtStart = new Dictionary<string, int>(_individualScans, StringComparer.OrdinalIgnoreCase);
 
         IsDiscoveringProviders = true;
         try
@@ -498,11 +640,12 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
 
             foreach (var result in results)
             {
+                if (individualAtStart.GetValueOrDefault(result.ProviderId) != _individualScans.GetValueOrDefault(result.ProviderId)) continue;
                 var provider = Providers.FirstOrDefault(p => string.Equals(p.ProviderId, result.ProviderId, StringComparison.OrdinalIgnoreCase));
                 if (provider != null)
                 {
                     var previousStatus = provider.DiscoveryStatus;
-                    provider.ApplyDiscoveryStatus(result.Status);
+                    provider.ApplyDiscoveryStatus(result.Status, result.SafeMessage);
 
                     if (result.Status == ProviderDiscoveryStatus.Detected)
                     {
@@ -516,7 +659,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
                                                            or ProviderStatus.Unavailable ||
                                            !isConnectedHealthy;
 
-                        if (needsRefresh)
+                        if (testAll || (needsRefresh && provider.IsVisibleByPreference))
                         {
                             providersToRefresh.Add(provider);
                         }
@@ -534,7 +677,9 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
 
             if (providersToRefresh.Count > 0)
             {
-                await Task.WhenAll(providersToRefresh.Select(p => p.RefreshAsync(cts.Token))).ConfigureAwait(true);
+                Interlocked.Increment(ref _batchRefreshCount);
+                try { await Task.WhenAll(providersToRefresh.Select(p => testAll ? p.TestQuotaAsync(cts.Token) : p.RefreshAsync(cts.Token))).ConfigureAwait(true); }
+                finally { Interlocked.Decrement(ref _batchRefreshCount); }
                 if (_disposed || cts.IsCancellationRequested || currentGeneration != _discoveryScanGeneration)
                 {
                     return;
@@ -562,6 +707,31 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
         }
     }
 
+    internal async Task RefreshProviderAsync(string id, bool changedPath = false)
+    {
+        var section = Providers.FirstOrDefault(p => p.ProviderId == id);
+        if (_disposed || section == null) return;
+        if (changedPath) section.InvalidatePendingPoll();
+        var descriptor = _descriptors.FirstOrDefault(d => d.Id == id);
+        var generation = _discoveryScanGeneration;
+        var individual = _individualScans[id] = _individualScans.GetValueOrDefault(id) + 1;
+        if (descriptor != null)
+        {
+            ProviderDiscoveryResult result;
+            try { result = await _discoveryService.DiscoverSingleAsync(descriptor); }
+            catch (OperationCanceledException) { return; }
+            catch { result = new(id, ProviderDiscoveryStatus.Error, SafeMessage: "Local provider check failed."); }
+            if (_disposed || generation != _discoveryScanGeneration || individual != _individualScans[id]) return;
+            section.ApplyDiscoveryStatus(result.Status, result.SafeMessage);
+            UpdateVisibleProvidersCollection();
+            ProviderDiscoveryUpdated?.Invoke();
+            if (result.Status != ProviderDiscoveryStatus.Detected) return;
+        }
+        await section.RefreshAsync();
+    }
+
+    internal Task TestAllProvidersAsync() => DiscoverProvidersAsync(testAll: true);
+
     public Task RescanProvidersAsync(CancellationToken cancellationToken = default)
     {
         return DiscoverProvidersAsync(isStartup: false, cancellationToken);
@@ -580,7 +750,7 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var eligible = Providers.Where(p => p.DiscoveryStatus != ProviderDiscoveryStatus.NotDetected).ToArray();
+            var eligible = Providers.Where(p => p.IsVisibleByPreference && p.DiscoveryStatus != ProviderDiscoveryStatus.NotDetected).ToArray();
             if (eligible.Length > 0)
             {
                 var refreshTasks = eligible.Select(p => p.RefreshAsync(cancellationToken)).ToArray();
@@ -613,15 +783,10 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
     private void UpdateLastUpdated()
     {
         var latest = Providers
-            .Where(p => p.LastRefreshedAt.HasValue)
-            .Select(p => p.LastRefreshedAt!.Value)
-            .DefaultIfEmpty()
-            .Max();
-
-        if (latest != default)
-        {
-            LastUpdatedText = $"Updated {latest.ToLocalTime():HH:mm:ss}";
-        }
+            .Where(p => p.IsVisibleByPreference && p.IsProviderDetected && !p.IsQuotaStale && p.HasWindows)
+            .Select(p => p.LastSuccessfulRefreshAt).Max();
+        LastUpdatedText = latest is {} observed
+            ? $"Updated quota {observed.ToLocalTime():HH:mm:ss}" : "";
     }
 
     public void Dispose()
@@ -642,6 +807,8 @@ public sealed class WidgetViewModel : ViewModelBase, IDisposable
         }
         _providerTimers.Clear();
 
+        _resetTimer.Stop();
+        _resetTimer.Tick -= OnResetTimer;
         _countdownTimer.Stop();
         _countdownTimer.Tick -= OnCountdownTimerTick;
 

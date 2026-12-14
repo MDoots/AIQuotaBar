@@ -65,9 +65,9 @@ public class ProviderCatalogTests
         Assert.Equal(new Uri("https://developers.openai.com/codex/cli/"), codex.SetupUri);
 
         Assert.Equal(2, codex.KnownQuotaWindows.Count);
-        Assert.Equal("primary", codex.KnownQuotaWindows[0].Id);
+        Assert.Equal("codex_primary", codex.KnownQuotaWindows[0].Id);
         Assert.Equal("5-Hour", codex.KnownQuotaWindows[0].DisplayName);
-        Assert.Equal("secondary", codex.KnownQuotaWindows[1].Id);
+        Assert.Equal("codex_secondary", codex.KnownQuotaWindows[1].Id);
         Assert.Equal("Weekly", codex.KnownQuotaWindows[1].DisplayName);
 
         var providerInstance = codex.CreateProvider();
@@ -94,9 +94,9 @@ public class ProviderCatalogTests
         Assert.Equal("gemini_gemini-weekly", agy.KnownQuotaWindows[1].Id);
         Assert.Equal("Gemini · Weekly", agy.KnownQuotaWindows[1].DisplayName);
         Assert.Equal("claude_and_gpt_3p-5h", agy.KnownQuotaWindows[2].Id);
-        Assert.Equal("Claude & GPT · 5-Hour", agy.KnownQuotaWindows[2].DisplayName);
+        Assert.Equal("Claude · 5-Hour", agy.KnownQuotaWindows[2].DisplayName);
         Assert.Equal("claude_and_gpt_3p-weekly", agy.KnownQuotaWindows[3].Id);
-        Assert.Equal("Claude & GPT · Weekly", agy.KnownQuotaWindows[3].DisplayName);
+        Assert.Equal("Claude · Weekly", agy.KnownQuotaWindows[3].DisplayName);
 
         var providerInstance = agy.CreateProvider();
         Assert.NotNull(providerInstance);
@@ -136,22 +136,23 @@ public class ProviderCatalogTests
         var grok = ProviderCatalog.GrokBuild;
 
         Assert.Equal("grok-build", grok.Id);
-        Assert.Equal("Grok Build", grok.DisplayName);
+        Assert.Equal("SuperGrok", grok.DisplayName);
         Assert.Equal("Grok", grok.ShortDisplayName);
         Assert.Equal(TimeSpan.FromSeconds(180), grok.RefreshInterval);
         Assert.Equal("#D1D5DB", grok.AccentColor);
         Assert.Equal(new Uri("https://docs.x.ai/build/overview"), grok.SetupUri);
+        Assert.Equal(new Uri("https://grok.com/dashboard/usage"), ProviderCatalog.GrokBuildUsageDashboardUri);
 
         Assert.Equal(2, grok.KnownQuotaWindows.Count);
         Assert.Equal("shared-weekly", grok.KnownQuotaWindows[0].Id);
-        Assert.Equal("Grok · Weekly", grok.KnownQuotaWindows[0].DisplayName);
+        Assert.Equal("SuperGrok · Weekly", grok.KnownQuotaWindows[0].DisplayName);
         Assert.Equal("shared-monthly", grok.KnownQuotaWindows[1].Id);
-        Assert.Equal("Grok · Monthly", grok.KnownQuotaWindows[1].DisplayName);
+        Assert.Equal("SuperGrok · Monthly", grok.KnownQuotaWindows[1].DisplayName);
 
         var providerInstance = grok.CreateProvider();
         Assert.NotNull(providerInstance);
         Assert.Equal("grok-build", providerInstance.Id);
-        Assert.Equal("Grok Build", providerInstance.DisplayName);
+        Assert.Equal("SuperGrok", providerInstance.DisplayName);
     }
 
     [Fact]

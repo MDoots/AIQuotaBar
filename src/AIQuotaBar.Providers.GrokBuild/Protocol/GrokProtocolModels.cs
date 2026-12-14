@@ -129,11 +129,32 @@ public sealed class GrokBillingConfig
     [JsonPropertyName("used")]
     public GrokNumericVal? Used { get; set; }
 
+    [JsonPropertyName("onDemandCap")]
+    public GrokNumericVal? OnDemandCap { get; set; }
+
+    [JsonPropertyName("onDemandUsed")]
+    public GrokNumericVal? OnDemandUsed { get; set; }
+
+    [JsonPropertyName("prepaidBalance")]
+    public GrokNumericVal? PrepaidBalance { get; set; }
+
+    [JsonPropertyName("productUsage")]
+    public List<GrokProductUsage>? ProductUsage { get; set; }
+
     [JsonPropertyName("billingPeriodStart")]
     public string? BillingPeriodStart { get; set; }
 
     [JsonPropertyName("billingPeriodEnd")]
     public string? BillingPeriodEnd { get; set; }
+}
+
+public sealed class GrokProductUsage
+{
+    [JsonPropertyName("product")]
+    public string? Product { get; set; }
+
+    [JsonPropertyName("usagePercent")]
+    public double? UsagePercent { get; set; }
 }
 
 public sealed class GrokCurrentPeriod

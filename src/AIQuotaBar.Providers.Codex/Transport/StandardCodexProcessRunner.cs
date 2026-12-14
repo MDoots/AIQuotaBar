@@ -5,6 +5,11 @@ using System.Text;
 
 public sealed class StandardCodexProcessRunner : ICodexProcessRunner
 {
+    private readonly Func<bool> _allowScriptExecutable;
+
+    public StandardCodexProcessRunner(Func<bool>? allowScriptExecutable = null) =>
+        _allowScriptExecutable = allowScriptExecutable ?? (() => false);
+
     private sealed class ProcessSession(StreamWriter writer, StreamReader reader) : ICodexProcessSession
     {
         private readonly BoundedLineReader _reader = new(reader);
@@ -21,7 +26,7 @@ public sealed class StandardCodexProcessRunner : ICodexProcessRunner
         Func<ICodexProcessSession, CancellationToken, Task> sessionAction, TimeSpan timeout,
         CancellationToken cancellationToken = default)
     {
-        ProcessIo.ValidateExecutable(executablePath);
+        ProcessIo.ValidateExecutable(executablePath, _allowScriptExecutable());
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(sessionAction);
         cancellationToken.ThrowIfCancellationRequested();
@@ -40,7 +45,15 @@ public sealed class StandardCodexProcessRunner : ICodexProcessRunner
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false)
         };
-        startInfo.Arguments = arguments;
+        if (Path.GetExtension(executablePath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            startInfo.FileName = executablePath;
+            startInfo.Arguments = arguments;
+        }
+        else
+        {
+            ProcessIo.ConfigureCommand(startInfo, executablePath, arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), _allowScriptExecutable());
+        }
         Process? process = null;
         Task? sessionTask = null;
         Task? stderrTask = null;

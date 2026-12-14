@@ -12,7 +12,7 @@ dotnet build tools/AIQuotaBar.CodexTrace/AIQuotaBar.CodexTrace.csproj -c Release
 Run from an **elevated PowerShell under the same signed-in Windows user**, with the normal Codex home and configured marketplaces:
 
 ```powershell
-Set-Location C:\Projects\AIQuotaBar
+Set-Location -LiteralPath "<path-to-your-AIQuotaBar-clone>"
 pwsh -NoProfile -File scripts/capture-codex-staging.ps1
 ```
 

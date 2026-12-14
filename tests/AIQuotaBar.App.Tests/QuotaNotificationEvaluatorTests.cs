@@ -7,6 +7,18 @@ using Xunit;
 public class QuotaNotificationEvaluatorTests
 {
     [Fact]
+    public void SurplusRequiresEligibleRouteAndCanNotifyWhenRouteRecovers()
+    {
+        var evaluator = new QuotaNotificationEvaluator();
+        var now = DateTimeOffset.UtcNow;
+        var obser = new[] { new QuotaObservation("codex", "Codex", "short", "5h", 90, Reset: now.AddMinutes(30)) };
+        Assert.Null(evaluator.Evaluate(obser, surplus: true, now: now, surplusEligible: _ => false));
+        Assert.Null(evaluator.Evaluate(obser, surplus: true, now: now.AddSeconds(10), surplusEligible: _ => false));
+        Assert.Equal(QuotaNotificationType.Surplus, evaluator.Evaluate(obser, surplus: true,
+            now: now.AddSeconds(20), surplusEligible: _ => true)?.Type);
+    }
+
+    [Fact]
     public void Evaluate_FirstObservation_SetsBaselineAndDoesNotNotify_EvenIfLow()
     {
         var evaluator = new QuotaNotificationEvaluator();
@@ -54,7 +66,7 @@ public class QuotaNotificationEvaluatorTests
         });
 
         Assert.NotNull(notification);
-        Assert.Equal("AIQuotaBar — Low quota", notification.Title);
+        Assert.Equal("AIQuotaBar - Low quota", notification.Title);
         Assert.Equal(QuotaNotificationType.LowQuota, notification.Type);
         Assert.Contains("Codex Weekly", notification.Message);
         Assert.Contains("10%", notification.Message); // 9.7 rounds to 10%
@@ -117,7 +129,7 @@ public class QuotaNotificationEvaluatorTests
         });
 
         Assert.NotNull(notification);
-        Assert.Equal("AIQuotaBar — Quota exhausted", notification.Title);
+        Assert.Equal("AIQuotaBar - Quota exhausted", notification.Title);
         Assert.Equal(QuotaNotificationType.QuotaExhausted, notification.Type);
         Assert.Contains("Codex Weekly has no quota remaining", notification.Message);
     }
@@ -140,7 +152,7 @@ public class QuotaNotificationEvaluatorTests
         });
 
         Assert.NotNull(notification);
-        Assert.Equal("AIQuotaBar — Quota exhausted", notification.Title);
+        Assert.Equal("AIQuotaBar - Quota exhausted", notification.Title);
         Assert.Equal(QuotaNotificationType.QuotaExhausted, notification.Type);
         Assert.Contains("Codex Weekly has no quota remaining", notification.Message);
     }
@@ -176,7 +188,7 @@ public class QuotaNotificationEvaluatorTests
             new QuotaObservation("codex", "OpenAI Codex", "weekly", "Weekly", 9.0)
         });
         Assert.NotNull(n2);
-        Assert.Equal("AIQuotaBar — Low quota", n2.Title);
+        Assert.Equal("AIQuotaBar - Low quota", n2.Title);
     }
 
     [Fact]
@@ -209,7 +221,7 @@ public class QuotaNotificationEvaluatorTests
             new QuotaObservation("codex", "OpenAI Codex", "weekly", "Weekly", 0.0, QuotaWindowStatus.Exhausted)
         });
         Assert.NotNull(n2);
-        Assert.Equal("AIQuotaBar — Quota exhausted", n2.Title);
+        Assert.Equal("AIQuotaBar - Quota exhausted", n2.Title);
     }
 
     [Fact]
@@ -272,7 +284,7 @@ public class QuotaNotificationEvaluatorTests
         });
 
         Assert.NotNull(notification);
-        Assert.Equal("AIQuotaBar — Low quota", notification.Title);
+        Assert.Equal("AIQuotaBar - Low quota", notification.Title);
         // Primary is worst (7% -> Codex Weekly)
         Assert.Contains("Codex Weekly has 7% remaining", notification.Message);
         Assert.Contains("2 other quota windows are also low", notification.Message);
@@ -298,7 +310,7 @@ public class QuotaNotificationEvaluatorTests
         });
 
         Assert.NotNull(notification);
-        Assert.Equal("AIQuotaBar — Quota exhausted", notification.Title);
+        Assert.Equal("AIQuotaBar - Quota exhausted", notification.Title);
         Assert.Contains("has no quota remaining", notification.Message);
         Assert.Contains("1 other quota window is also low or exhausted", notification.Message);
     }
@@ -362,7 +374,7 @@ public class QuotaNotificationEvaluatorTests
             new QuotaObservation("codex", "OpenAI Codex", "weekly", "Weekly", 9.0)
         }, notificationsEnabled: true);
         Assert.NotNull(nAlert);
-        Assert.Equal("AIQuotaBar — Low quota", nAlert.Title);
+        Assert.Equal("AIQuotaBar - Low quota", nAlert.Title);
     }
 
     [Fact]
@@ -403,7 +415,7 @@ public class QuotaNotificationEvaluatorTests
             new QuotaObservation("codex", "OpenAI Codex", "weekly", "Weekly", 0.0, QuotaWindowStatus.Exhausted)
         }, notificationsEnabled: true);
         Assert.NotNull(nAlert);
-        Assert.Equal("AIQuotaBar — Quota exhausted", nAlert.Title);
+        Assert.Equal("AIQuotaBar - Quota exhausted", nAlert.Title);
     }
 
     [Fact]

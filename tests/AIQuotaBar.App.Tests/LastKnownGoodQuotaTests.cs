@@ -10,6 +10,21 @@ using Xunit;
 public class LastKnownGoodQuotaTests
 {
     [Fact]
+    public void TimeoutSeparatesQuotaObservationFromAttemptTime()
+    {
+        var provider = new StubUsageProvider();
+        using var vm = new ProviderSectionViewModel(provider, TimeSpan.FromMinutes(1));
+        var last = DateTimeOffset.UtcNow.AddMinutes(-15);
+        var failed = last.AddMinutes(10);
+        vm.ApplySnapshot(new(provider.Id, provider.DisplayName, ProviderStatus.Available, timestamp: last,
+            windows: [new("fixture", "Example", 30, TimeSpan.FromHours(5), null)]));
+        vm.ApplySnapshot(new(provider.Id, provider.DisplayName, ProviderStatus.Timeout, timestamp: failed));
+        Assert.True(vm.IsQuotaStale);
+        Assert.Equal($"Quota read {last.ToLocalTime():t} • Last attempt {failed.ToLocalTime():t}", vm.LastPollText);
+        Assert.Contains(last.ToLocalTime().ToString("g"), vm.StaleDetails);
+    }
+
+    [Fact]
     public async Task ManualRefreshWhileTimerRefreshIsPending_DoesNotOverlapOrQueueRetries()
     {
         var pending = new TaskCompletionSource<ProviderSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -604,7 +619,7 @@ public class LastKnownGoodQuotaTests
             stub.Id,
             stub.DisplayName,
             ProviderStatus.Available,
-            "Usage-based billing — no fixed quota",
+            "Usage-based billing - no fixed quota",
             "API Key",
             timestamp: DateTimeOffset.UtcNow,
             windows: Array.Empty<QuotaWindow>());

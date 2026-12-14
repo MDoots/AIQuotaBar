@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.1]
+
+* Added a free quota overview with remaining allowance, reported reset and a distinct last successful reading and last check.
+* Kept the corrected work-session tracker and tucked it behind an optional section. Gaps and resets are explicit.
+* Added an optional browser-based support link in the overview, widget menu and tray. No purchases or paid features in the app.
+* Kept numeric tray icons, provider refresh diagnostics, desktop window controls and local-only settings.
+
 ## [1.0.5] - 2026-10-02
 
 ### Fixed

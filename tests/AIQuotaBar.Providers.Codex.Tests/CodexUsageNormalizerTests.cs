@@ -193,4 +193,70 @@ public class CodexUsageNormalizerTests
         Assert.Equal("Zeta pool · 5-Hour", snapshot.Windows[1].DisplayName);
         Assert.Equal(QuotaWindowStatus.Exhausted, snapshot.Windows[1].Status);
     }
+    [Fact]
+    public void Normalize_BankedResets_PreservesOnlyCurrentlyAvailableDetailsAndUsesReportedCount()
+    {
+        var json = File.ReadAllText(Path.Combine("Fixtures", "codex_banked_resets.json"));
+        var rateLimits = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+        var observedAt = DateTimeOffset.FromUnixTimeSeconds(1_796_000_000);
+
+        var snapshot = CodexUsageNormalizer.Normalize(rateLimits, observedAt: observedAt);
+
+        Assert.Equal(3, snapshot.ReportedAvailableBankedResets);
+        Assert.Equal(3, snapshot.AvailableBankedResetCount(observedAt));
+        Assert.Equal(new[] { "reset-soon", "reset-no-expiry" }, snapshot.BankedResets.Select(credit => credit.Id));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_796_100_000), snapshot.BankedResets[0].ExpiresAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_794_523_931), snapshot.BankedResets[0].GrantedAt);
+        Assert.Equal("4.25 credits", snapshot.PrepaidBalanceLabel);
+        Assert.Equal(2, snapshot.BankedResets.Count);
+    }
+
+    [Fact]
+    public void AvailableBankedResetCount_DecrementsWhenKnownCreditExpiresAfterObservation()
+    {
+        var json = File.ReadAllText(Path.Combine("Fixtures", "codex_banked_resets.json"));
+        var rateLimits = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+        var observedAt = DateTimeOffset.FromUnixTimeSeconds(1_796_000_000);
+        var snapshot = CodexUsageNormalizer.Normalize(rateLimits, observedAt: observedAt);
+
+        Assert.Equal(3, snapshot.AvailableBankedResetCount(observedAt));
+        Assert.Equal(2, snapshot.AvailableBankedResetCount(DateTimeOffset.FromUnixTimeSeconds(1_796_100_000)));
+    }
+
+    [Fact]
+    public void Normalize_CountOnlyBankedResetPayload_DoesNotCreateDetailRows()
+    {
+        const string json = """{"rateLimitResetCredits":{"availableCount":4,"credits":[]}}""";
+        var rateLimits = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+        var observedAt = DateTimeOffset.FromUnixTimeSeconds(1_796_000_000);
+
+        var snapshot = CodexUsageNormalizer.Normalize(rateLimits, observedAt: observedAt);
+
+        Assert.Empty(snapshot.BankedResets);
+        Assert.Equal(ProviderStatus.Available, snapshot.Status);
+        Assert.Equal(4, snapshot.ReportedAvailableBankedResets);
+        Assert.Equal(4, snapshot.AvailableBankedResetCount(observedAt));
+    }
+
+    [Fact]
+    public void Normalize_ExplicitZeroCreditsEmitsNoRowsOrBalance()
+    {
+        const string json = """{"rateLimitResetCredits":{"availableCount":0,"credits":[]},"credits":{"hasCredits":false,"balance":"0"}}""";
+        var result = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+        var snapshot = CodexUsageNormalizer.Normalize(result);
+        Assert.Empty(snapshot.BankedResets);
+        Assert.Equal(0, snapshot.AvailableBankedResetCount(snapshot.Timestamp));
+        Assert.Null(snapshot.PrepaidBalanceLabel);
+    }
+
+    [Fact]
+    public void Normalize_TopLevelCodexCreditsBalance_FormatsPositiveBalance()
+    {
+        const string json = """{"credits":{"hasCredits":true,"unlimited":false,"balance":2.5}}""";
+        var rateLimits = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+
+        var snapshot = CodexUsageNormalizer.Normalize(rateLimits);
+
+        Assert.Equal("2.5 credits", snapshot.PrepaidBalanceLabel);
+    }
 }

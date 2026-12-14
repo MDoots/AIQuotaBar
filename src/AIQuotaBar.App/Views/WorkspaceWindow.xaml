@@ -1,0 +1,146 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AIQuotaBar.App.Views.WorkspaceWindow"
+        Title="AIQuotaBar Overview" Width="600" Height="560" MinWidth="420" MinHeight="300"
+        Background="{DynamicResource SurfaceWindowBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/AIQuotaBar;component/Resources/Themes/DesktopControls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="Visible"/>
+            <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style TargetType="ItemsControl">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            </Style>
+            <Style x:Key="SecondaryText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                <Setter Property="FontSize" Value="11"/>
+            </Style>
+            <Style x:Key="SupportPill" TargetType="Button">
+                <Setter Property="Background" Value="{DynamicResource SupportFillBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource SupportTextBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SupportBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="10,6"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Pill" CornerRadius="8" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                    Padding="{TemplateBinding Padding}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#x2615;" FontFamily="Segoe UI Symbol" Foreground="{TemplateBinding Foreground}" FontSize="14"
+                                               VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"
+                                                      TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SupportHoverBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Pill" Property="Opacity" Value="0.85"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource BorderFocusBrush}"/>
+                                    <Setter TargetName="Pill" Property="BorderThickness" Value="2"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="OverviewCard" TargetType="Border">
+                <Setter Property="Padding" Value="12,9"/>
+                <Setter Property="Margin" Value="0,0,0,8"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="Background" Value="{DynamicResource SurfaceCardBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel Margin="14" LastChildFill="True">
+        <Grid x:Name="OverviewHeader" DockPanel.Dock="Top" Margin="0,0,0,12">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="Quota overview" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <Button x:Name="SupportButton" Grid.Column="1" Content="Support AIQuotaBar" Click="Support_Click"
+                    Style="{StaticResource SupportPill}" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="SupportAIQuotaBar" AutomationProperties.Name="Support AIQuotaBar"
+                    AutomationProperties.HelpText="If you find AIQuotaBar useful, you can leave an optional tip to support its development. Opens the third-party Buy Me a Coffee page in your browser."
+                    ToolTip="If you find AIQuotaBar useful, you can leave an optional tip to support its development. Opens the third-party Buy Me a Coffee page in your browser."/>
+            <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0">
+                <Button Content="Refresh" Command="{Binding OverviewWidget.RefreshCommand}" Margin="0,0,6,0"/>
+                <Button Content="Settings" Command="{Binding OverviewWidget.OpenSettingsCommand}"/>
+            </WrapPanel>
+            <TextBlock x:Name="SupportStatus" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource SecondaryText}"
+                       AutomationProperties.LiveSetting="Polite"/>
+        </Grid>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+                <Border Style="{StaticResource OverviewCard}" Visibility="{Binding OverviewWidget.ShowEmptyState, Converter={StaticResource Visible}}">
+                    <StackPanel>
+                        <TextBlock Text="No quota readings to show" FontWeight="SemiBold"/>
+                        <TextBlock Text="Once your provider is connected, its allowance and next reset appear here. Check installation and sign-in in Settings."
+                                   Style="{StaticResource SecondaryText}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+                <ItemsControl x:Name="ProviderCards" ItemsSource="{Binding OverviewWidget.VisibleProviders}">
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                        <Border Style="{StaticResource OverviewCard}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ProviderName}" FontSize="14" FontWeight="SemiBold"/>
+                                <ItemsControl ItemsSource="{Binding VisibleWindows}" Margin="0,5,0,2">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Grid Margin="0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="5*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="4*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding RawDisplayName}" Margin="0,0,6,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding OverviewRemainingText}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding OverviewResetText}" ToolTip="{Binding ExactResetTime}" Style="{StaticResource SecondaryText}" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding BankedResetLabel}" ToolTip="{Binding BankedResetTooltip}" Style="{StaticResource SecondaryText}"
+                                           Visibility="{Binding ShowBankedResets, Converter={StaticResource Visible}}"/>
+                                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource SecondaryText}" Margin="0,3,0,0"
+                                           Visibility="{Binding HasStatusMessage, Converter={StaticResource Visible}}"/>
+                                <TextBlock Text="{Binding LastPollText}" Style="{StaticResource SecondaryText}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Expander x:Name="SessionDetails" Header="Work session" Foreground="{DynamicResource TextPrimaryBrush}" Margin="3,3,0,9" IsExpanded="False">
+                    <StackPanel Margin="10,6,0,1">
+                        <TextBlock Text="Track observed quota changes while you work. Gaps and resets can hide some usage." Style="{StaticResource SecondaryText}"/>
+                        <WrapPanel Margin="0,4,0,3">
+                            <Button Content="Start session" Click="Session_Click" Visibility="{Binding SessionIdle, Converter={StaticResource Visible}}"/>
+                            <Button Content="End session" Click="EndSession_Click" Visibility="{Binding SessionActive, Converter={StaticResource Visible}}"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding SessionElapsed}" Style="{StaticResource SecondaryText}"/>
+                        <TextBlock Text="Waiting for a usable quota reading." Style="{StaticResource SecondaryText}"
+                                   Visibility="{Binding ShowEmptySession, Converter={StaticResource Visible}}"/>
+                        <ItemsControl ItemsSource="{Binding SessionRows}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <TextBlock Text="{Binding Summary}" Margin="0,3,0,0"/>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

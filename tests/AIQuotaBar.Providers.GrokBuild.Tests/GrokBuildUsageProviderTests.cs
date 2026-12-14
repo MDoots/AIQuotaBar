@@ -42,6 +42,22 @@ public class GrokBuildUsageProviderTests
         }
     }
 
+    private sealed class MockUsageJsonCommandRunner(Func<string>? resultFactory = null, Exception? exception = null)
+        : IGrokUsageJsonCommandRunner
+    {
+        public int CallCount { get; private set; }
+        public IReadOnlyList<string>? LastArguments { get; private set; }
+
+        public Task<string> RunAsync(string executablePath, IReadOnlyList<string> arguments, TimeSpan timeout,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            LastArguments = arguments.ToArray();
+            if (exception != null) throw exception;
+            return Task.FromResult(resultFactory?.Invoke() ?? string.Empty);
+        }
+    }
+
     [Fact]
     public async Task GetUsageAsync_WhenExecutableMissing_ReturnsUnavailable()
     {
@@ -94,6 +110,95 @@ public class GrokBuildUsageProviderTests
 
         Assert.Equal(ProviderStatus.Error, snapshot.Status);
         Assert.Equal("Unable to communicate with Grok Build", snapshot.StatusMessage);
+    }
+
+    [Fact]
+    public async Task GetUsageAsync_OptedInUsageJson_UsesExactCommandAndSkipsAcpWhenSupported()
+    {
+        var jsonRunner = new MockUsageJsonCommandRunner(() => File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "grok_proto3_zero.json")));
+        var acpCalls = 0;
+        var acpRunner = new MockGrokProcessRunner((_, _) =>
+        {
+            acpCalls++;
+            throw new GrokAuthException("test");
+        });
+        var provider = new GrokBuildUsageProvider(
+            processRunner: acpRunner,
+            executableLocator: () => @"C:\bin\grok.exe",
+            usageJsonCommandRunner: jsonRunner,
+            usageJsonCommandEnabled: true);
+
+        var snapshot = await provider.GetUsageAsync();
+
+        Assert.Equal(ProviderStatus.Available, snapshot.Status);
+        Assert.Equal(new[] { "usage", "--json" }, jsonRunner.LastArguments);
+        Assert.Equal(1, jsonRunner.CallCount);
+        Assert.Equal(0, acpCalls);
+    }
+
+    [Fact]
+    public async Task GetUsageAsync_OptedInUsageJsonFailure_FallsBackToAcpAndStopsRetryingUnsupportedCommand()
+    {
+        var jsonRunner = new MockUsageJsonCommandRunner(exception: new InvalidOperationException("not supported"));
+        var acpCalls = 0;
+        var acpRunner = new MockGrokProcessRunner((_, _) =>
+        {
+            acpCalls++;
+            throw new GrokAuthException("test");
+        });
+        var provider = new GrokBuildUsageProvider(
+            processRunner: acpRunner,
+            executableLocator: () => @"C:\bin\grok.exe",
+            usageJsonCommandRunner: jsonRunner,
+            usageJsonCommandEnabled: true);
+
+        var first = await provider.GetUsageAsync();
+        var second = await provider.GetUsageAsync();
+
+        Assert.Equal(ProviderStatus.Unauthenticated, first.Status);
+        Assert.Equal(ProviderStatus.Unauthenticated, second.Status);
+        Assert.Equal(1, jsonRunner.CallCount);
+        Assert.Equal(2, acpCalls);
+    }
+
+    [Fact]
+    public async Task GetUsageAsync_OptedInUsageJsonUnsupportedPayload_FallsBackToAcp()
+    {
+        var jsonRunner = new MockUsageJsonCommandRunner(() =>
+            "{\"subscription_tier\":\"SuperGrok\",\"config\":{\"creditUsagePercent\":12,\"currentPeriod\":{\"type\":\"FUTURE\"}}}");
+        var acpCalls = 0;
+        var acpRunner = new MockGrokProcessRunner((_, _) =>
+        {
+            acpCalls++;
+            throw new GrokAuthException("test");
+        });
+        var provider = new GrokBuildUsageProvider(
+            processRunner: acpRunner,
+            executableLocator: () => @"C:\bin\grok.exe",
+            usageJsonCommandRunner: jsonRunner,
+            usageJsonCommandEnabled: true);
+
+        var snapshot = await provider.GetUsageAsync();
+
+        Assert.Equal(ProviderStatus.Unauthenticated, snapshot.Status);
+        Assert.Equal(1, jsonRunner.CallCount);
+        Assert.Equal(1, acpCalls);
+    }
+
+    [Fact]
+    public async Task GetUsageAsync_UsageJsonDisabledByDefault_UsesOnlyAcp()
+    {
+        var jsonRunner = new MockUsageJsonCommandRunner(() => "{}");
+        var acpRunner = new MockGrokProcessRunner((_, _) => throw new GrokAuthException("test"));
+        var provider = new GrokBuildUsageProvider(
+            processRunner: acpRunner,
+            executableLocator: () => @"C:\bin\grok.exe",
+            usageJsonCommandRunner: jsonRunner);
+
+        await provider.GetUsageAsync();
+
+        Assert.Equal(0, jsonRunner.CallCount);
     }
 
     [Fact]

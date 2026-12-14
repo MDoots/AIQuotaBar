@@ -13,7 +13,7 @@ public class GrokUsageNormalizerTests
         var snapshot = GrokUsageNormalizer.Normalize(null);
 
         Assert.Equal("grok-build", snapshot.ProviderId);
-        Assert.Equal("Grok Build", snapshot.ProviderDisplayName);
+        Assert.Equal("SuperGrok", snapshot.ProviderDisplayName);
         Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
         Assert.Equal("No billing data returned by Grok", snapshot.StatusMessage);
         Assert.Empty(snapshot.Windows);
@@ -80,7 +80,8 @@ public class GrokUsageNormalizerTests
                 CurrentPeriod = new GrokCurrentPeriod
                 {
                     Type = "USAGE_PERIOD_TYPE_MONTHLY",
-                    End = "2026-09-30T23:59:59+00:00"
+                Start = "2026-09-01T00:00:00+00:00",
+                End = "2026-09-30T23:59:59+00:00"
                 },
                 CreditUsagePercent = 100.0
             }
@@ -94,7 +95,7 @@ public class GrokUsageNormalizerTests
 
         var window = snapshot.Windows[0];
         Assert.Equal("shared-monthly", window.Id);
-        Assert.Equal("Grok · Monthly", window.DisplayName);
+        Assert.Equal("Team · Monthly", window.DisplayName);
         Assert.Equal(100.0, window.RawUsedPercent);
         Assert.Equal(0.0, window.RemainingPercent);
         Assert.Equal(TimeSpan.FromDays(30), window.Duration);
@@ -260,6 +261,80 @@ public class GrokUsageNormalizerTests
         Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
         Assert.Equal("No finite quota returned by Grok", snapshot.StatusMessage);
         Assert.Equal("Free", snapshot.AccountPlan);
+        Assert.Empty(snapshot.Windows);
+    }
+
+    [Fact]
+    public void Normalize_Proto3OmittedUsage_WithVerifiedZeroWrappers_ReturnsFullQuota()
+    {
+        var snapshot = GrokUsageNormalizer.NormalizeUsageJson(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "grok_proto3_zero.json")));
+
+        Assert.Equal(ProviderStatus.Available, snapshot.Status);
+        Assert.Equal("SuperGrok", snapshot.AccountPlan);
+        Assert.Equal("SuperGrok", snapshot.ProviderDisplayName);
+        Assert.Null(snapshot.PrepaidBalanceLabel);
+        var window = Assert.Single(snapshot.Windows);
+        Assert.Equal("SuperGrok · Weekly", window.DisplayName);
+        Assert.Equal(0.0, window.RawUsedPercent);
+        Assert.Equal(100.0, window.RemainingPercent);
+    }
+
+    [Fact]
+    public void Normalize_Proto3OmittedUsage_WithMissingWrapperOrInvalidTimeline_FailsClosed()
+    {
+        var config = new GrokBillingConfig
+        {
+            IsUnifiedBillingUser = true,
+            CurrentPeriod = new GrokCurrentPeriod
+            {
+                Type = "USAGE_PERIOD_TYPE_WEEKLY",
+                Start = "2026-09-02T00:00:00Z",
+                End = "2026-09-01T00:00:00Z"
+            }
+        };
+        var noWrapper = GrokUsageNormalizer.Normalize(new GrokBillingResult { Config = config });
+        Assert.Equal(ProviderStatus.Unavailable, noWrapper.Status);
+        Assert.Empty(noWrapper.Windows);
+
+        config.OnDemandCap = new GrokNumericVal { Val = 0 };
+        var reversedTimeline = GrokUsageNormalizer.Normalize(new GrokBillingResult { Config = config });
+        Assert.Equal(ProviderStatus.Unavailable, reversedTimeline.Status);
+        Assert.Empty(reversedTimeline.Windows);
+    }
+
+    [Theory]
+    [InlineData("USAGE_PERIOD_TYPE_WEEKLY", "Weekly")]
+    [InlineData("USAGE_PERIOD_TYPE_MONTHLY", "Monthly")]
+    public void ExplicitUsageWinsAndIncompleteOrNonzeroBillingCannotImplyFullQuota(string type, string period)
+    {
+        var result = new GrokBillingResult { SubscriptionTier = "SuperGrok", Config = new()
+        {
+            IsUnifiedBillingUser = true,
+            CurrentPeriod = new() { Type = type, Start = "2026-01-01T00:00:00Z", End = "2026-02-01T00:00:00Z" },
+            OnDemandCap = new() { Val = 0 }, OnDemandUsed = new() { Val = 0 }
+        }};
+        Assert.Equal(ProviderStatus.Unavailable, GrokUsageNormalizer.Normalize(result).Status);
+        result.Config.PrepaidBalance = new() { Val = 0 };
+        Assert.Equal(100, Assert.Single(GrokUsageNormalizer.Normalize(result).Windows).RemainingPercent);
+        result.Config.PrepaidBalance.Val = 3.5;
+        var walletOnly = GrokUsageNormalizer.Normalize(result);
+        Assert.Equal(ProviderStatus.Unavailable, walletOnly.Status);
+        Assert.Empty(walletOnly.Windows);
+        Assert.Equal("3.5 credits", walletOnly.PrepaidBalanceLabel);
+        result.Config.CreditUsagePercent = 1;
+        var snapshot = GrokUsageNormalizer.Normalize(result);
+        Assert.Equal(99, Assert.Single(snapshot.Windows).RemainingPercent);
+        Assert.Equal($"SuperGrok · {period}", snapshot.Windows[0].DisplayName);
+        Assert.Equal("3.5 credits", snapshot.PrepaidBalanceLabel);
+    }
+
+    [Fact]
+    public void NormalizeUsageJson_WithMalformedJson_FailsClosed()
+    {
+        var snapshot = GrokUsageNormalizer.NormalizeUsageJson("{not json");
+
+        Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
         Assert.Empty(snapshot.Windows);
     }
 }

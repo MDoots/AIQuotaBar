@@ -7,6 +7,11 @@ using System.Text.RegularExpressions;
 
 public sealed partial class StandardClaudeProcessRunner : IClaudeProcessRunner
 {
+    private readonly Func<bool> _allowScriptExecutable;
+
+    public StandardClaudeProcessRunner(Func<bool>? allowScriptExecutable = null) =>
+        _allowScriptExecutable = allowScriptExecutable ?? (() => false);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -30,7 +35,7 @@ public sealed partial class StandardClaudeProcessRunner : IClaudeProcessRunner
     public async Task<ClaudeAuthStatusResult?> CheckAuthStatusAsync(
         string executablePath, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        ProcessIo.ValidateExecutable(executablePath);
+        ProcessIo.ValidateExecutable(executablePath, _allowScriptExecutable());
         cancellationToken.ThrowIfCancellationRequested();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout);
@@ -46,9 +51,7 @@ public sealed partial class StandardClaudeProcessRunner : IClaudeProcessRunner
             StandardOutputEncoding = new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false)
         };
-        startInfo.ArgumentList.Add("auth");
-        startInfo.ArgumentList.Add("status");
-        startInfo.ArgumentList.Add("--json");
+        ProcessIo.ConfigureCommand(startInfo, executablePath, ["auth", "status", "--json"], _allowScriptExecutable());
         Process? process = null;
         Task<string>? stdoutTask = null;
         Task<string>? stderrTask = null;
@@ -167,36 +170,5 @@ public sealed partial class StandardClaudeProcessRunner : IClaudeProcessRunner
                postUsage.Contains("\n> ") ||
                postUsage.Contains("\r\n> ") ||
                postUsage.Contains("claude>");
-    }
-
-    private static async Task<bool> WaitForExitAsync(Process process, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            delayCts.CancelAfter(timeout);
-
-            await process.WaitForExitAsync(delayCts.Token).ConfigureAwait(false);
-            return true;
-        }
-        catch
-        {
-            return process.HasExited;
-        }
-    }
-
-    private static void KillProcessTreeSafe(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch
-        {
-            // Ignore
-        }
     }
 }

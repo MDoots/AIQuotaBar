@@ -133,6 +133,10 @@ public partial class WidgetWindow : Window
         };
         _autoHideTimer.Tick += OnAutoHideTimerTick;
 
+        MouseEnter += (_, _) => UpdateIdleOpacity();
+        MouseLeave += (_, _) => UpdateIdleOpacity();
+        Activated += (_, _) => UpdateIdleOpacity();
+        Deactivated += (_, _) => UpdateIdleOpacity();
         DataContextChanged += OnDataContextChanged;
     }
 
@@ -140,6 +144,7 @@ public partial class WidgetWindow : Window
     {
         if (e.OldValue is WidgetViewModel oldVm)
         {
+            oldVm.PropertyChanged -= OnOpacitySettingChanged;
             oldVm.VisibilityStateUpdated -= OnViewModelVisibilityOrQuotaStateUpdated;
             oldVm.QuotaStateUpdated -= OnViewModelVisibilityOrQuotaStateUpdated;
             oldVm.AutoHideDockedBarChanged -= OnAutoHideDockedBarChanged;
@@ -148,12 +153,30 @@ public partial class WidgetWindow : Window
         }
         if (e.NewValue is WidgetViewModel newVm)
         {
+            newVm.PropertyChanged += OnOpacitySettingChanged;
             newVm.VisibilityStateUpdated += OnViewModelVisibilityOrQuotaStateUpdated;
             newVm.QuotaStateUpdated += OnViewModelVisibilityOrQuotaStateUpdated;
             newVm.AutoHideDockedBarChanged += OnAutoHideDockedBarChanged;
             newVm.DockedHorizontalAnchorChanged += OnDockedHorizontalAnchorChanged;
             newVm.InitialStartupSettled += OnInitialStartupSettled;
         }
+    }
+
+    private void OnOpacitySettingChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(WidgetViewModel.IdleOpacity) or nameof(WidgetViewModel.IsFloatingMode))
+            UpdateIdleOpacity();
+    }
+
+    private void UpdateIdleOpacity()
+    {
+        var target = DataContext is WidgetViewModel { IsFloatingMode: true } vm && !IsMouseOver && !IsActive ? vm.IdleOpacity : 1;
+        var current = Opacity;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = target;
+        if (target < current && SystemParameters.ClientAreaAnimation)
+            BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(current, target, TimeSpan.FromMilliseconds(150))
+                { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
     }
 
     private void OnAutoHideDockedBarChanged(bool isEnabled)
@@ -515,6 +538,38 @@ public partial class WidgetWindow : Window
         }
     }
 
+    internal FloatingMonitorAnchor? CaptureFloatingAnchor()
+    {
+        if (_hwnd == IntPtr.Zero || !GetWindowRect(_hwnd, out var bounds)) return null;
+        var screen = System.Windows.Forms.Screen.FromHandle(_hwnd);
+        var (x, y) = PositionHelper.MonitorDpi(screen);
+        return new(screen.DeviceName, (bounds.Left - screen.WorkingArea.Left) * 96d / x,
+            (bounds.Top - screen.WorkingArea.Top) * 96d / y);
+    }
+
+    internal void RestoreAnchor(FloatingMonitorAnchor anchor, double width, double height)
+    {
+        var screen = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == anchor.Monitor)
+            ?? System.Windows.Forms.Screen.PrimaryScreen;
+        if (screen == null || _hwnd == IntPtr.Zero) return;
+        var (x, y) = PositionHelper.MonitorDpi(screen);
+        var point = PositionHelper.ResolveAnchor(anchor, screen.DeviceName, screen.WorkingArea, x, y, width, height);
+        SetWindowPos(_hwnd, IntPtr.Zero, point.X, point.Y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    internal bool? IsPhysicallyVisible()
+    {
+        if (_hwnd == IntPtr.Zero || !GetWindowRect(_hwnd, out var rect)) return null;
+        var bounds = System.Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        return System.Windows.Forms.Screen.AllScreens.Any(s =>
+        {
+            var intersection = System.Drawing.Rectangle.Intersect(s.WorkingArea, bounds);
+            var (x, y) = PositionHelper.MonitorDpi(s);
+            return intersection.Width >= PositionHelper.DefaultMinVisibleWidth * x / 96 &&
+                intersection.Height >= PositionHelper.DefaultMinVisibleHeight * y / 96;
+        });
+    }
+
     public void ApplyDockMode(
         WidgetDockMode dockMode,
         double? restoreFloatingLeft = null,
@@ -595,7 +650,7 @@ public partial class WidgetWindow : Window
         var totalSpacing = 8.0 + 4.0 + 4.0 + 2.0 + 2.0;
 
         var desiredOuterWidth = gripWidth + centerWidth + menuBtnWidth + totalSpacing;
-        return desiredOuterWidth;
+        return desiredOuterWidth * ((DataContext as WidgetViewModel)?.WidgetScale ?? 1);
     }
 
     public void ReanchorDockedWindow(WidgetDockMode? modeOverride = null)
@@ -713,6 +768,13 @@ public partial class WidgetWindow : Window
                 ReanchorDockedWindow();
             }
         }
+    }
+
+
+    internal void RevealFromShortcut()
+    {
+        ForceDockExpanded();
+        if (!IsMouseOver && !IsSettingsOpen) _autoHideTimer.Start();
     }
 
     public void ForceDockExpanded()
@@ -973,6 +1035,32 @@ public partial class WidgetWindow : Window
             DockedMenuButton.ContextMenu.Placement = PlacementMode.Bottom;
             DockedMenuButton.ContextMenu.IsOpen = true;
         }
+    }
+
+    private async void RefreshProvider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ProviderSectionViewModel p }) await p.RefreshAsync();
+    }
+
+    private void BankedResetOverview_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is WidgetViewModel widget)
+            widget.OpenWorkspaceRequested?.Invoke((sender as FrameworkElement)?.DataContext is ProviderSectionViewModel section
+                ? section.ProviderId : null);
+    }
+
+    private void Support_Click(object sender, RoutedEventArgs e) => AIQuotaBar.App.Platform.SupportLink.Open();
+
+    private void WorkspaceProvider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ProviderSectionViewModel p } && DataContext is WidgetViewModel vm)
+            vm.OpenWorkspaceRequested?.Invoke(p.ProviderId);
+    }
+
+    private void HideProvider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ProviderSectionViewModel p } && DataContext is WidgetViewModel vm)
+            vm.HideProviderRequested?.Invoke(p.ProviderId);
     }
 
     private void DockedContextMenu_Opened(object sender, RoutedEventArgs e)

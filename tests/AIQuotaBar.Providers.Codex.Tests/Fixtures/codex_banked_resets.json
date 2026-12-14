@@ -1,0 +1,49 @@
+{
+  "rateLimits": {
+    "limitId": "codex",
+    "planType": "plus",
+    "primary": { "usedPercent": 20, "windowDurationMins": 300, "resetsAt": 1900000000 },
+    "credits": { "hasCredits": true, "unlimited": false, "balance": "4.25" }
+  },
+  "rateLimitResetCredits": {
+    "availableCount": 3,
+    "credits": [
+      {
+        "id": "reset-soon",
+        "resetType": "codexRateLimits",
+        "status": "available",
+        "grantedAt": 1794523931,
+        "expiresAt": 1796100000,
+        "title": "Full reset",
+        "description": "Synthetic fixture credit."
+      },
+      {
+        "id": "reset-no-expiry",
+        "resetType": "codexRateLimits",
+        "status": "available",
+        "grantedAt": 1794523931,
+        "expiresAt": null,
+        "title": "Full reset",
+        "description": null
+      },
+      {
+        "id": "reset-expired",
+        "resetType": "codexRateLimits",
+        "status": "available",
+        "grantedAt": 1690000000,
+        "expiresAt": 1700000000,
+        "title": "Expired reset",
+        "description": null
+      },
+      {
+        "id": "reset-redeemed",
+        "resetType": "codexRateLimits",
+        "status": "redeemed",
+        "grantedAt": 1794523931,
+        "expiresAt": 1900000000,
+        "title": "Redeemed reset",
+        "description": null
+      }
+    ]
+  }
+}

@@ -29,15 +29,15 @@ switch (mode)
         await Task.Delay(Timeout.InfiniteTimeSpan);
         break;
     case "spawn-child":
-        var pidFile = args.ElementAtOrDefault(1) ?? throw new ArgumentException("pid file required");
-        using (var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"child-sentinel \"{pidFile}\"") { UseShellExecute = false, CreateNoWindow = true }))
+        using (var child = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "hang")
         {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        })!)
+        {
+            Console.WriteLine(child.Id);
+            Console.Out.Flush();
             await Task.Delay(Timeout.InfiniteTimeSpan);
         }
-        break;
-    case "child-sentinel":
-        var childPidFile = args.ElementAtOrDefault(1) ?? throw new ArgumentException("pid file required");
-        await File.WriteAllTextAsync(childPidFile, Environment.ProcessId.ToString());
-        await Task.Delay(Timeout.InfiniteTimeSpan);
         break;
 }

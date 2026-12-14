@@ -19,8 +19,13 @@
     <ProjectReference Include="..\..\src\AIQuotaBar.Providers.ClaudeCode\AIQuotaBar.Providers.ClaudeCode.csproj" />
   </ItemGroup>
   <Target Name="CopyProcessFixture" AfterTargets="Build">
+    <MSBuild Projects="..\AIQuotaBar.ProcessFixture\AIQuotaBar.ProcessFixture.csproj" Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="FixtureAssembly"/>
+    </MSBuild>
+    <PropertyGroup><FixtureDirectory>@(FixtureAssembly->'%(RootDir)%(Directory)')</FixtureDirectory></PropertyGroup>
     <ItemGroup>
-      <FixtureFiles Include="..\AIQuotaBar.ProcessFixture\bin\$(Configuration)\$(TargetFramework)\AIQuotaBar.ProcessFixture.*" />
+      <FixtureFiles Include="$(FixtureDirectory)AIQuotaBar.ProcessFixture.*" />
     </ItemGroup>
     <Copy SourceFiles="@(FixtureFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

@@ -1,0 +1,14 @@
+{
+  "subscription_tier": "SuperGrok",
+  "config": {
+    "isUnifiedBillingUser": true,
+    "currentPeriod": {
+      "type": "USAGE_PERIOD_TYPE_WEEKLY",
+      "start": "2026-08-26T00:00:00Z",
+      "end": "2026-09-02T00:00:00Z"
+    },
+    "onDemandCap": { "val": 0 },
+    "onDemandUsed": { "val": 0 },
+    "prepaidBalance": { "val": 0 }
+  }
+}

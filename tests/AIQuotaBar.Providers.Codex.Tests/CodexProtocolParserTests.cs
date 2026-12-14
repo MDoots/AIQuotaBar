@@ -1,4 +1,4 @@
-﻿namespace AIQuotaBar.Providers.Codex.Tests;
+namespace AIQuotaBar.Providers.Codex.Tests;
 
 using System.Text.Json;
 using AIQuotaBar.Providers.Codex.Protocol;
@@ -99,5 +99,16 @@ public class CodexProtocolParserTests
         var result = JsonSerializer.Deserialize<CodexRateLimitsResult>(jsonWithExtraFields, JsonOptions);
         Assert.NotNull(result?.RateLimits?.Primary);
         Assert.Equal(10, result.RateLimits.Primary.UsedPercent);
+    }
+    [Fact]
+    public void Parse_BankedResetsFixture_DeserializesTopLevelResetsAndNestedCreditsBalance()
+    {
+        var json = File.ReadAllText(Path.Combine("Fixtures", "codex_banked_resets.json"));
+        var result = JsonSerializer.Deserialize<CodexRateLimitsResult>(json, JsonOptions);
+
+        Assert.Equal(3, result?.RateLimitResetCredits?.AvailableCount);
+        Assert.Equal(4, result?.RateLimitResetCredits?.Credits?.Count);
+        Assert.Equal("reset-soon", result?.RateLimitResetCredits?.Credits?[0].Id);
+        Assert.Equal("4.25", result?.RateLimits?.Credits?.Balance?.GetString());
     }
 }

@@ -68,7 +68,8 @@ public static class AntigravityUsageNormalizer
 
         foreach (var group in groups)
         {
-            var groupPrefix = FormatGroupName(group.Name);
+            var groupPrefix = FormatGroupName(group.Name, group.Description);
+            var stableGroupPrefix = GetStableGroupPrefix(group.Name);
             if (group.Buckets == null)
             {
                 continue;
@@ -76,7 +77,7 @@ public static class AntigravityUsageNormalizer
 
             foreach (var bucket in group.Buckets)
             {
-                var window = CreateQuotaWindow(groupPrefix, bucket);
+                var window = CreateQuotaWindow(groupPrefix, stableGroupPrefix, bucket);
                 if (window != null)
                 {
                     windows.Add(window);
@@ -108,7 +109,7 @@ public static class AntigravityUsageNormalizer
             windows: orderedWindows);
     }
 
-    private static QuotaWindow? CreateQuotaWindow(string groupPrefix, AntigravityBucket bucket)
+    private static QuotaWindow? CreateQuotaWindow(string groupPrefix, string stableGroupPrefix, AntigravityBucket bucket)
     {
         var rawFraction = bucket.RemainingFraction;
         if (!rawFraction.HasValue || double.IsNaN(rawFraction.Value) || double.IsInfinity(rawFraction.Value))
@@ -122,14 +123,17 @@ public static class AntigravityUsageNormalizer
 
         var (windowSuffix, duration) = FormatWindowType(bucket.Window, bucket.Name, bucket.Id);
         var displayName = $"{groupPrefix} · {windowSuffix}";
-        var id = $"{groupPrefix.ToLowerInvariant().Replace(" ", "_").Replace("&", "and")}_{bucket.Id ?? bucket.Window ?? windowSuffix.ToLowerInvariant()}";
+        var id = $"{stableGroupPrefix}_{bucket.Id ?? bucket.Window ?? windowSuffix.ToLowerInvariant()}";
 
         DateTimeOffset? resetsAt = null;
         if (!string.IsNullOrWhiteSpace(bucket.ResetTime))
         {
             if (DateTimeOffset.TryParse(bucket.ResetTime, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed))
             {
-                resetsAt = parsed.ToUniversalTime();
+                if (parsed.Year > 1971)
+                {
+                    resetsAt = parsed.ToUniversalTime();
+                }
             }
         }
 
@@ -146,8 +150,23 @@ public static class AntigravityUsageNormalizer
             status: status);
     }
 
-    private static string FormatGroupName(string? name)
+    public static string FormatGroupName(string? name, string? description)
     {
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            var hasClaude = description.Contains("Claude", StringComparison.OrdinalIgnoreCase);
+            var hasGpt = description.Contains("GPT", StringComparison.OrdinalIgnoreCase);
+            if (hasClaude && hasGpt)
+            {
+                return "Claude & GPT";
+            }
+
+            if (hasClaude)
+            {
+                return "Claude";
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(name))
         {
             return "General";
@@ -159,14 +178,36 @@ public static class AntigravityUsageNormalizer
             return "Gemini";
         }
 
-        if (trimmed.Contains("claude", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Contains("gpt", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Contains("3p", StringComparison.OrdinalIgnoreCase))
+        var mentionsClaude = trimmed.Contains("claude", StringComparison.OrdinalIgnoreCase);
+        var mentionsGpt = trimmed.Contains("gpt", StringComparison.OrdinalIgnoreCase);
+        if (mentionsClaude && mentionsGpt)
         {
             return "Claude & GPT";
         }
 
+        if (mentionsClaude || trimmed.Contains("3p", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Claude";
+        }
+
         return trimmed;
+    }
+
+    private static string GetStableGroupPrefix(string? name)
+    {
+        if (name?.Contains("gemini", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return "gemini";
+        }
+
+        if (name?.Contains("claude", StringComparison.OrdinalIgnoreCase) == true ||
+            name?.Contains("gpt", StringComparison.OrdinalIgnoreCase) == true ||
+            name?.Contains("3p", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return "claude_and_gpt";
+        }
+
+        return (name ?? "General").ToLowerInvariant().Replace(" ", "_").Replace("&", "and");
     }
 
     private static (string Suffix, TimeSpan? Duration) FormatWindowType(string? window, string? name, string? id)

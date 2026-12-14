@@ -29,9 +29,10 @@ public sealed class PackageIdentity : IPackageIdentity
             int result = GetCurrentPackageFullName(ref length, null);
             return result != APPMODEL_ERROR_NO_PACKAGE;
         }
-        catch
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            return false;
+            // Only an explicit no-package result authorises unpackaged development features.
+            return true;
         }
     }
 }

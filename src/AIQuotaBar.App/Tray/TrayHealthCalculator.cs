@@ -47,7 +47,7 @@ public static class TrayHealthCalculator
         var validCandidates = visibleWindows
             .Where(vw => !vw.Provider.IsQuotaStale ||
                 vw.Provider.StatusMessage?.Contains("polling paused", StringComparison.OrdinalIgnoreCase) != true)
-            .Where(vw => IsValidPercentage(vw.Window.RemainingPercent))
+            .Where(vw => vw.Window.HasKnownQuota)
             .ToList();
 
         if (validCandidates.Count == 0)
@@ -68,8 +68,8 @@ public static class TrayHealthCalculator
 
         var rowLabel = FormatRowLabel(lowest.Provider.ProviderName, lowest.Window.RawDisplayName);
 
-        var tooltip = SafeTruncate($"AIQuotaBar — {roundedPercent}% · {rowLabel}", MaxTooltipLength);
-        var menuStatus = $"Lowest quota: {roundedPercent}% — {rowLabel}";
+        var tooltip = SafeTruncate($"AIQuotaBar - {roundedPercent}% · {rowLabel}", MaxTooltipLength);
+        var menuStatus = $"Lowest quota: {roundedPercent}% - {rowLabel}";
 
         return new TrayHealthState(
             HealthLevel: healthLevel,
@@ -149,11 +149,6 @@ public static class TrayHealthCalculator
         return string.Concat(text.AsSpan(0, maxLength - 3), "...");
     }
 
-    private static bool IsValidPercentage(double value)
-    {
-        return !double.IsNaN(value) && !double.IsInfinity(value);
-    }
-
     private static TrayHealthState CreateEmptyState(bool hasVisibleProviders, bool isWaitingForData, bool isZeroDetected)
     {
         string tooltip;
@@ -161,17 +156,17 @@ public static class TrayHealthCalculator
 
         if (isZeroDetected)
         {
-            tooltip = SafeTruncate("AIQuotaBar — No providers detected");
+            tooltip = SafeTruncate("AIQuotaBar - No providers detected");
             status = "No supported providers detected";
         }
         else if (isWaitingForData)
         {
-            tooltip = SafeTruncate("AIQuotaBar — Waiting for quota data");
+            tooltip = SafeTruncate("AIQuotaBar - Waiting for quota data");
             status = "Waiting for quota data";
         }
         else
         {
-            tooltip = SafeTruncate("AIQuotaBar — No quota rows selected");
+            tooltip = SafeTruncate("AIQuotaBar - No quota rows selected");
             status = "No quota rows selected";
         }
 

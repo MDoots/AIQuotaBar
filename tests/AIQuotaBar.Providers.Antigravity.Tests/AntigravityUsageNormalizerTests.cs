@@ -67,16 +67,18 @@ public class AntigravityUsageNormalizerTests
         Assert.Equal(QuotaWindowStatus.Active, geminiWeekly.Status);
         Assert.NotNull(geminiWeekly.ResetsAt);
 
-        // Window 3: Claude & GPT 5-Hour
+        // Window 3: Claude 5-Hour (legacy provider group id remains stable)
         var claude5h = snapshot.Windows[2];
-        Assert.Equal("Claude & GPT · 5-Hour", claude5h.DisplayName);
+        Assert.Equal("Claude · 5-Hour", claude5h.DisplayName);
+        Assert.Equal("claude_and_gpt_3p-5h", claude5h.Id);
         Assert.Equal(100.0, claude5h.RemainingPercent);
         Assert.Equal(0.0, claude5h.RawUsedPercent);
         Assert.Equal(QuotaWindowStatus.Active, claude5h.Status);
 
-        // Window 4: Claude & GPT Weekly
+        // Window 4: Claude Weekly
         var claudeWeekly = snapshot.Windows[3];
-        Assert.Equal("Claude & GPT · Weekly", claudeWeekly.DisplayName);
+        Assert.Equal("Claude · Weekly", claudeWeekly.DisplayName);
+        Assert.Equal("claude_and_gpt_3p-weekly", claudeWeekly.Id);
         Assert.Equal(100.0, claudeWeekly.RemainingPercent);
         Assert.Equal(0.0, claudeWeekly.RawUsedPercent);
         Assert.Equal(QuotaWindowStatus.Active, claudeWeekly.Status);
@@ -260,5 +262,53 @@ public class AntigravityUsageNormalizerTests
         Assert.Equal("Gemini · Weekly", snapshot.Windows[0].DisplayName);
         Assert.Equal("Claude & GPT · Weekly", snapshot.Windows[1].DisplayName);
         Assert.DoesNotContain(snapshot.Windows, w => w.DisplayName.Contains("5-Hour"));
+    }
+
+    [Fact]
+    public void FormatGroupName_PrefersCurrentDescriptionOverLegacyCombinedName()
+    {
+        Assert.Equal("Claude", AntigravityUsageNormalizer.FormatGroupName(
+            "Claude and GPT models", "Models within this group: Claude Opus 5.5 and Claude Sonnet 5.5"));
+        Assert.Equal("Claude & GPT", AntigravityUsageNormalizer.FormatGroupName(
+            "Claude models", "Models within this group: Claude Opus and GPT-OSS"));
+    }
+
+    [Fact]
+    public void Normalize_EpochSentinelReset_IsNullAndClaudeLabelKeepsLegacyId()
+    {
+        var response = new AntigravityCliResponse
+        {
+            Status = "SUCCESS",
+            Command = new AntigravityCommand
+            {
+                Name = "usage",
+                Data = new AntigravityUsageData
+                {
+                    Groups = new List<AntigravityGroup>
+                    {
+                        new()
+                        {
+                            Name = "Claude and GPT models",
+                            Description = "Models within this group: Claude Sonnet",
+                            Buckets = new List<AntigravityBucket>
+                            {
+                                new()
+                                {
+                                    Id = "3p-5h",
+                                    Window = "5h",
+                                    RemainingFraction = 1,
+                                    ResetTime = "1970-01-01T00:00:00Z"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        var window = Assert.Single(AntigravityUsageNormalizer.Normalize(response).Windows);
+        Assert.Equal("Claude · 5-Hour", window.DisplayName);
+        Assert.Equal("claude_and_gpt_3p-5h", window.Id);
+        Assert.Null(window.ResetsAt);
     }
 }

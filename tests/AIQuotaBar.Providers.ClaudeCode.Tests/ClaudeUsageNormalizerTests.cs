@@ -7,6 +7,42 @@ using Xunit;
 public class ClaudeUsageNormalizerTests
 {
     [Fact]
+    public void StatusLineReader_ParsesTwoWindowsAndModel()
+    {
+        var now = DateTimeOffset.Parse("2026-12-03T12:00:00Z");
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "statusline_valid.json");
+        var snapshot = AIQuotaBar.Providers.ClaudeCode.ClaudeStatusLineReader.Read(path, now: now);
+        Assert.Equal(ProviderStatus.Available, snapshot.Status);
+        Assert.Equal("Synthetic Claude Model", snapshot.AccountPlan);
+        Assert.Equal(2, snapshot.Windows.Count);
+        Assert.Equal(75.5, snapshot.Windows[0].RemainingPercent);
+        Assert.Equal("5-Hour", snapshot.Windows[0].DisplayName);
+        Assert.Equal("Weekly", snapshot.Windows[1].DisplayName);
+    }
+
+    [Fact]
+    public void StatusLineReader_RejectsStaleCacheButRetainsQuotaValues()
+    {
+        var now = DateTimeOffset.Parse("2026-12-03T12:00:00Z");
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "statusline_valid.json");
+        var snapshot = AIQuotaBar.Providers.ClaudeCode.ClaudeStatusLineReader.Read(path, now: now.AddHours(3));
+        Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
+        Assert.Contains("stale", snapshot.StatusMessage);
+        Assert.Equal(2, snapshot.Windows.Count);
+        Assert.Equal(75.5, snapshot.Windows[0].RemainingPercent);
+    }
+
+    [Fact]
+    public void StatusLineReader_MissingFileReturnsSetupGuidance()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "missing-claude-statusline-" + Guid.NewGuid().ToString("N"));
+        var snapshot = AIQuotaBar.Providers.ClaudeCode.ClaudeStatusLineReader.Read(path);
+        Assert.Equal(ProviderStatus.Unavailable, snapshot.Status);
+        Assert.Contains("Connect Claude Code live quota via Status Line in Settings", snapshot.StatusMessage);
+        Assert.Empty(snapshot.Windows);
+    }
+
+    [Fact]
     public void Normalize_WithNullOrEmpty_ReturnsUnavailable()
     {
         var snapshot = ClaudeUsageNormalizer.Normalize(null);
@@ -133,7 +169,7 @@ public class ClaudeUsageNormalizerTests
         var snapshot = ClaudeUsageNormalizer.Normalize(raw);
 
         Assert.Equal(ProviderStatus.Available, snapshot.Status);
-        Assert.Equal("Usage-based billing — no fixed Claude Code quota", snapshot.StatusMessage);
+        Assert.Equal("Usage-based billing - no fixed Claude Code quota", snapshot.StatusMessage);
         Assert.Empty(snapshot.Windows);
     }
 

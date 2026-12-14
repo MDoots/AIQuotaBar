@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)] [string] $UploadPath,
     [string] $SourceManifest,
-    [string] $ExpectedAppVersion
+    [string] $ExpectedAppVersion,
+    [switch] $RequireStoreOnlyBuild
 )
 
 Set-StrictMode -Version Latest
@@ -108,6 +109,42 @@ try {
     Assert-Same 'ApplicationId' $sourceApp.Id $app.Id
     Assert-Same 'Executable' (Normalize-Path $sourceApp.Executable) (Normalize-Path $app.Executable)
     Assert-Same 'EntryPoint' $sourceApp.EntryPoint $app.EntryPoint
+    $appDirectory = [IO.Path]::GetDirectoryName((Normalize-Path $app.Executable)).Replace('\', '/')
+    foreach ($runtimeFile in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'PresentationFramework.dll')) {
+        if ($null -eq $inner.GetEntry("$appDirectory/$runtimeFile")) {
+            throw "The packaged app is missing its self-contained desktop runtime component $runtimeFile."
+        }
+    }
+    # A logical logo can be supplied as several scale-qualified PNG files.
+    $logos = @($packagedXml.SelectNodes("//*[local-name()='Properties']/*[local-name()='Logo']") | ForEach-Object { $_.InnerText })
+    $visual = $app.SelectSingleNode("*[local-name()='VisualElements']")
+    $logos += @($visual.Square150x150Logo, $visual.Square44x44Logo)
+    foreach ($logo in $logos) {
+        $name = (Normalize-Path $logo).Replace('\', '/')
+        $extension = [IO.Path]::GetExtension($name)
+        if ($extension -ine '.png') { throw 'Expected a PNG Store logo.' }
+        $stem = [regex]::Escape($name.Substring(0, $name.Length - $extension.Length))
+        if (-not @($inner.Entries | Where-Object { $_.Length -gt 0 -and $_.FullName -match ("^" + $stem + "(\.scale-\d+)?\.png$") })) {
+            throw 'A required Store logo is missing.'
+        }
+    }
+    if ($RequireStoreOnlyBuild) {
+        $binary = $inner.GetEntry("$appDirectory/AIQuotaBar.dll")
+        if ($null -eq $binary -or $binary.Length -gt 16MB) { throw 'Store app assembly missing or oversized.' }
+        $stream = $binary.Open()
+        $bytes = [IO.MemoryStream]::new()
+        try {
+            $stream.CopyTo($bytes)
+            $data = $bytes.ToArray()
+            if (![Text.Encoding]::ASCII.GetString($data).Contains('AIQuotaBarStoreOnlyBuild')) { throw 'Store-only build marker missing.' }
+            # IL user strings may begin at either byte alignment in the metadata heap.
+            foreach ($offset in @(0, 1)) {
+                if ([Text.Encoding]::Unicode.GetString($data, $offset, $data.Length - $offset).Contains('AIQUOTABAR_DEV_PRO')) {
+                    throw 'The Store assembly contains the developer environment switch.'
+                }
+            }
+        } finally { $stream.Dispose(); $bytes.Dispose() }
+    }
     Assert-Same 'StartupExecutable' (Normalize-Path $sourceStartupExtension.Executable) (Normalize-Path $startupExtension.Executable)
     Assert-Same 'StartupEntryPoint' $sourceStartupExtension.EntryPoint $startupExtension.EntryPoint
     Assert-Same 'StartupTaskId' $sourceStartup.TaskId $startup.TaskId
@@ -116,7 +153,7 @@ try {
     if ($ExpectedAppVersion -and $identity.Version -ne $ExpectedAppVersion) { throw "Payload version '$($identity.Version)' does not match expected app version '$ExpectedAppVersion'." }
     $leaf = [System.IO.Path]::GetFileName($upload)
     if ($leaf -notmatch ('_' + [regex]::Escape($identity.Version) + '_')) { throw "Upload filename '$leaf' does not contain package version '$($identity.Version)'." }
-    [ordered]@{ Upload = $leaf; UploadSHA256 = (Get-FileHash -LiteralPath $upload).Hash; Msix = $payload.FullName; MsixSHA256 = $payloadHash; PackageVersion = $identity.Version; ExpectedAppVersion = $ExpectedAppVersion; Result = 'Valid' } | ConvertTo-Json -Compress
+    [ordered]@{ Upload = $leaf; UploadSHA256 = (Get-FileHash -LiteralPath $upload).Hash; Msix = $payload.FullName; MsixSHA256 = $payloadHash; PackageVersion = $identity.Version; Architecture = $identity.ProcessorArchitecture; LogoAssets = $logos.Count; StoreOnlyBinaryChecked = $RequireStoreOnlyBuild.IsPresent; ExpectedAppVersion = $ExpectedAppVersion; Result = 'Valid' } | ConvertTo-Json -Compress
 } finally {
     if ($null -ne $inner) { $inner.Dispose() }
     if ($null -ne $payloadStream) { $payloadStream.Dispose() }

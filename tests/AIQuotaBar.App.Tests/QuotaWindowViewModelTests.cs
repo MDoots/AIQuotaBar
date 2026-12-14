@@ -41,6 +41,17 @@ public class QuotaWindowViewModelTests
         Assert.Contains("Claude & GPT · Weekly: 100% quota remaining", vm.TooltipText);
     }
 
+    [Theory]
+    [InlineData("antigravity", 0, "Ready")]
+    [InlineData("antigravity", 1, null)]
+    [InlineData("codex", 0, null)]
+    public void UntouchedAntigravityBucketStartsOnFirstUse(string provider, double used, string? expected)
+    {
+        var vm = new QuotaWindowViewModel(new("session", "Session", used, TimeSpan.FromHours(5), null), provider);
+        Assert.Equal(expected, vm.ResetCountdown);
+        if (expected != null) Assert.Contains("starts on first use", vm.TooltipText);
+    }
+
     [Fact]
     public void AccessibilityText_IncludesMeaningfulText()
     {

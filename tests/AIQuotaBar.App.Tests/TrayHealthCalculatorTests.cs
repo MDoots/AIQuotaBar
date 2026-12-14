@@ -52,8 +52,8 @@ public class TrayHealthCalculatorTests
         Assert.Equal(80.0, state.LowestRemainingPercent);
         Assert.True(state.HasVisibleQuotaData);
         Assert.True(state.HasVisibleProviders);
-        Assert.Equal("AIQuotaBar — 80% · Codex 5-Hour", state.TooltipText);
-        Assert.Equal("Lowest quota: 80% — Codex 5-Hour", state.StatusMenuText);
+        Assert.Equal("AIQuotaBar - 80% · Codex 5-Hour", state.TooltipText);
+        Assert.Equal("Lowest quota: 80% - Codex 5-Hour", state.StatusMenuText);
     }
 
     [Fact]
@@ -108,8 +108,8 @@ public class TrayHealthCalculatorTests
 
         Assert.Equal(QuotaHealthLevel.Warning, state.HealthLevel);
         Assert.Equal(remainingPercent, state.LowestRemainingPercent);
-        Assert.Equal($"AIQuotaBar — {(int)remainingPercent}% · Codex Weekly", state.TooltipText);
-        Assert.Equal($"Lowest quota: {(int)remainingPercent}% — Codex Weekly", state.StatusMenuText);
+        Assert.Equal($"AIQuotaBar - {(int)remainingPercent}% · Codex Weekly", state.TooltipText);
+        Assert.Equal($"Lowest quota: {(int)remainingPercent}% - Codex Weekly", state.StatusMenuText);
     }
 
     [Theory]
@@ -135,8 +135,8 @@ public class TrayHealthCalculatorTests
         Assert.NotNull(state.LowestRemainingPercent);
         Assert.Equal(remainingPercent, state.LowestRemainingPercent.Value, 3);
         var rounded = (int)Math.Round(remainingPercent, MidpointRounding.AwayFromZero);
-        Assert.Equal($"AIQuotaBar — {rounded}% · Gemini Weekly", state.TooltipText);
-        Assert.Equal($"Lowest quota: {rounded}% — Gemini Weekly", state.StatusMenuText);
+        Assert.Equal($"AIQuotaBar - {rounded}% · Gemini Weekly", state.TooltipText);
+        Assert.Equal($"Lowest quota: {rounded}% - Gemini Weekly", state.StatusMenuText);
     }
 
     [Fact]
@@ -163,8 +163,8 @@ public class TrayHealthCalculatorTests
         Assert.Equal(7.0, state.LowestRemainingPercent);
         Assert.Equal("Google Antigravity", state.ProviderName);
         Assert.Equal("Gemini · Weekly", state.WindowName);
-        Assert.Equal("AIQuotaBar — 7% · Gemini Weekly", state.TooltipText);
-        Assert.Equal("Lowest quota: 7% — Gemini Weekly", state.StatusMenuText);
+        Assert.Equal("AIQuotaBar - 7% · Gemini Weekly", state.TooltipText);
+        Assert.Equal("Lowest quota: 7% - Gemini Weekly", state.StatusMenuText);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public class TrayHealthCalculatorTests
         Assert.Equal(5.0, state.LowestRemainingPercent);
         Assert.Equal("Claude Code", state.ProviderName);
         Assert.Equal("5-Hour Session", state.WindowName);
-        Assert.Equal("AIQuotaBar — 5% · Claude Code 5-Hour Session", state.TooltipText);
+        Assert.Equal("AIQuotaBar - 5% · Claude Code 5-Hour Session", state.TooltipText);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class TrayHealthCalculatorTests
         // Tray health reflects only the visible Codex provider (80% -> Healthy)
         Assert.Equal(QuotaHealthLevel.Healthy, state.HealthLevel);
         Assert.Equal(80.0, state.LowestRemainingPercent);
-        Assert.Equal("AIQuotaBar — 80% · Codex 5-Hour", state.TooltipText);
+        Assert.Equal("AIQuotaBar - 80% · Codex 5-Hour", state.TooltipText);
     }
 
     [Fact]
@@ -250,8 +250,8 @@ public class TrayHealthCalculatorTests
         // Health should be Healthy (90%) from 5-Hour row
         Assert.Equal(QuotaHealthLevel.Healthy, state.HealthLevel);
         Assert.Equal(90.0, state.LowestRemainingPercent);
-        Assert.Equal("AIQuotaBar — 90% · Codex 5-Hour", state.TooltipText);
-        Assert.Equal("Lowest quota: 90% — Codex 5-Hour", state.StatusMenuText);
+        Assert.Equal("AIQuotaBar - 90% · Codex 5-Hour", state.TooltipText);
+        Assert.Equal("Lowest quota: 90% - Codex 5-Hour", state.StatusMenuText);
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public class TrayHealthCalculatorTests
         Assert.Null(state.LowestRemainingPercent);
         Assert.False(state.HasVisibleQuotaData);
         Assert.False(state.HasVisibleProviders);
-        Assert.Equal("AIQuotaBar — No quota rows selected", state.TooltipText);
+        Assert.Equal("AIQuotaBar - No quota rows selected", state.TooltipText);
         Assert.Equal("No quota rows selected", state.StatusMenuText);
     }
 
@@ -291,7 +291,7 @@ public class TrayHealthCalculatorTests
         Assert.Null(state.LowestRemainingPercent);
         Assert.False(state.HasVisibleQuotaData);
         Assert.True(state.HasVisibleProviders);
-        Assert.Equal("AIQuotaBar — Waiting for quota data", state.TooltipText);
+        Assert.Equal("AIQuotaBar - Waiting for quota data", state.TooltipText);
         Assert.Equal("Waiting for quota data", state.StatusMenuText);
     }
 
@@ -316,7 +316,7 @@ public class TrayHealthCalculatorTests
     [Fact]
     public void SafeTruncate_TruncatesLongString_ToMax63Chars()
     {
-        var veryLong = "AIQuotaBar — 5% · Some Extremely Long Provider Name That Exceeds Normal Length Limits For Safe Tooltip Display On Windows";
+        var veryLong = "AIQuotaBar - 5% · Some Extremely Long Provider Name That Exceeds Normal Length Limits For Safe Tooltip Display On Windows";
         var truncated = TrayHealthCalculator.SafeTruncate(veryLong, 63);
 
         Assert.True(truncated.Length <= 63);

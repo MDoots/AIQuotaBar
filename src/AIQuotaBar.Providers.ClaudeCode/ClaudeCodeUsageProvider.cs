@@ -12,6 +12,7 @@ public sealed class ClaudeCodeUsageProvider : IUsageProvider
 
     private readonly IClaudeProcessRunner _runner;
     private readonly Func<string?> _executableLocator;
+    private readonly Func<string?> _statusLineCacheLocator;
     private readonly TimeSpan _defaultTimeout;
 
     public string Id => ProviderIdentifier;
@@ -20,10 +21,12 @@ public sealed class ClaudeCodeUsageProvider : IUsageProvider
     public ClaudeCodeUsageProvider(
         IClaudeProcessRunner? runner = null,
         Func<string?>? executableLocator = null,
-        TimeSpan? defaultTimeout = null)
+        TimeSpan? defaultTimeout = null,
+        Func<string?>? statusLineCacheLocator = null)
     {
         _runner = runner ?? new StandardClaudeProcessRunner();
         _executableLocator = executableLocator ?? (() => ClaudeCodeProcessLocator.LocateExecutable());
+        _statusLineCacheLocator = statusLineCacheLocator ?? ClaudeStatusLineReader.GetDefaultCachePath;
         _defaultTimeout = defaultTimeout ?? TimeSpan.FromSeconds(6);
     }
 
@@ -79,13 +82,14 @@ public sealed class ClaudeCodeUsageProvider : IUsageProvider
                     accountPlan: authStatus.SubscriptionTier);
             }
 
-            // Execute usage capture only when authenticated
-            var usageOutput = await _runner.CaptureUsageAsync(
-                executablePath,
-                _defaultTimeout,
-                overallCts.Token).ConfigureAwait(false);
+            if (string.Equals(authStatus.AuthMethod, "api_key", StringComparison.OrdinalIgnoreCase) ||
+                authStatus.ApiProvider?.ToLowerInvariant() is "bedrock" or "vertex" or "foundry")
+                return new ProviderSnapshot(Id, DisplayName, ProviderStatus.Available,
+                    "Usage-based billing - no fixed Claude Code quota", authStatus.SubscriptionTier);
 
-            return ClaudeUsageNormalizer.Normalize(usageOutput, authStatus.SubscriptionTier);
+            // Read quota only from the user-configured Claude Code statusLine hook.
+            overallCts.Token.ThrowIfCancellationRequested();
+            return ClaudeStatusLineReader.Read(_statusLineCacheLocator(), authStatus.SubscriptionTier);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
