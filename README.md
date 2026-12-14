@@ -12,7 +12,7 @@
 
 ---
 
-## New in 1.4.1
+## New in 1.4.2
 
 AIQuotaBar is free. It offers a numeric tray icon, adjustable widget text size, timestamped provider health checks, redacted diagnostics and settings backup.
 

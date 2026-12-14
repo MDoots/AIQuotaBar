@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.4.2]
+
+* Give the optional Support AIQuotaBar button bright logo-blue lettering and icon on a dark centre with a gold outline in both themes.
+
 ## [1.4.1]
 
 * Added a free quota overview with remaining allowance, reported reset and a distinct last successful reading and last check.

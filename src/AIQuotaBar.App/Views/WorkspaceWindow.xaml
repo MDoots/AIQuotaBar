@@ -25,7 +25,7 @@
                 <Setter Property="Background" Value="{DynamicResource SupportFillBrush}"/>
                 <Setter Property="Foreground" Value="{DynamicResource SupportTextBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource SupportBorderBrush}"/>
-                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="BorderThickness" Value="2"/>
                 <Setter Property="Padding" Value="10,6"/>
                 <Setter Property="FontWeight" Value="Bold"/>
                 <Setter Property="MinHeight" Value="32"/>

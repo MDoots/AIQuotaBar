@@ -38,8 +38,8 @@
     <SolidColorBrush x:Key="ProviderClaudeCodeBrush" Color="#9E370B" />
     <SolidColorBrush x:Key="ProviderGrokBuildBrush" Color="#475569" />
     <SolidColorBrush x:Key="ProviderGitHubCopilotBrush" Color="#7131DB" />
-    <SolidColorBrush x:Key="SupportFillBrush" Color="#FFD487" />
-    <SolidColorBrush x:Key="SupportHoverBrush" Color="#FFE2A9" />
-    <SolidColorBrush x:Key="SupportTextBrush" Color="#004455" />
-    <SolidColorBrush x:Key="SupportBorderBrush" Color="#9A5A10" />
+    <SolidColorBrush x:Key="SupportFillBrush" Color="#1A2B37" />
+    <SolidColorBrush x:Key="SupportHoverBrush" Color="#26404A" />
+    <SolidColorBrush x:Key="SupportTextBrush" Color="#00D1E2" />
+    <SolidColorBrush x:Key="SupportBorderBrush" Color="#F2C14E" />
 </ResourceDictionary>

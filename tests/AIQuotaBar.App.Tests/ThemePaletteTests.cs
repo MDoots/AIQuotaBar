@@ -114,6 +114,8 @@ public sealed class ThemePaletteTests
     public void CoffeeAccentTextMeetsContrastInNormalAndHoverStates(string file)
     {
         var brushes = ReadBrushes(Path.Combine(FindThemeDirectory(), file));
+        Assert.Equal("#00D1E2", brushes["SupportTextBrush"]);
+        Assert.Equal("#F2C14E", brushes["SupportBorderBrush"]);
         foreach (var fill in new[] { "SupportFillBrush", "SupportHoverBrush" })
             Assert.True(ContrastRatio(brushes["SupportTextBrush"], brushes[fill]) >= 4.5);
     }
